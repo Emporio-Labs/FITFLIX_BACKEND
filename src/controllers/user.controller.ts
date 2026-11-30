@@ -14,6 +14,8 @@ import {
 	ExpertType,
 	type Gender,
 	OnboardingStep,
+	PhoneChangeMethod,
+	PhoneVerificationMode,
 	UnifiedBookingStatus,
 } from "../models/Enums";
 
@@ -23,6 +25,7 @@ type StaffRole =
 	| ExpertType.Trainer
 	| ExpertType.Doctor
 	| ExpertType.SportsScientist;
+import Admin from "../models/Admin";
 import HealthGoals from "../models/HealthGoals";
 import HealthMarkers from "../models/HealthMarkers";
 import BcaMetric from "../models/BcaMetric";
@@ -39,6 +42,7 @@ import {
 	upsertBcaRecordForUser,
 } from "../utils/activex.service";
 import { buildApiErrorEnvelope } from "../utils/api-error";
+import { getJwtConfig, signStepUpToken } from "../utils/jwt";
 import {
 	buildLocationFilter,
 	LocationError,
@@ -47,11 +51,18 @@ import {
 } from "../utils/location.resolver";
 import { branchFilter } from "../utils/branch-scope";
 import { hashPassword, verifyPassword } from "../utils/password";
+import { extractLast10Digits } from "../utils/phone";
 import { isEmailInUseAcrossSystem } from "../utils/email-uniqueness";
 import { generateSignedUrl } from "../utils/s3.service";
+import {
+	amendUserPhone,
+	getPhoneChangeHistoryForUser,
+	PhoneAmendmentError,
+} from "../services/phone-amendment.service";
 import { assertTrainerOwnsMember } from "../services/trainerRoster.service";
 import { assertNutritionistOwnsMember } from "../services/nutritionistRoster.service";
 import {
+	adminAmendPhoneBodySchema,
 	assignTrainerBodySchema,
 	createUserBodySchema,
 	listUsersQuerySchema,
@@ -934,20 +945,33 @@ export const updateUserById: RequestHandler = async (req, res, next) => {
 			email && typeof email === "string" && email.trim() !== ""
 				? email.trim()
 				: undefined;
-		const normalizedPhone = phone
-			? phone.replace(/\D/g, "").slice(-10)
-			: undefined;
 
-		if (normalizedPhone) {
-			const existingPhoneUser = await User.findOne({
-				phone: { $regex: new RegExp(normalizedPhone + "$") },
-				_id: { $ne: id },
-			}).select("_id");
+		if (phone !== undefined) {
+			const existingTarget = await User.findById(id).select("phone").lean<{
+				phone?: string;
+			} | null>();
+			if (!existingTarget) {
+				res.status(404).json({
+					error: "User not found",
+					code: "NOT_FOUND",
+				});
+				return;
+			}
 
-			if (existingPhoneUser) {
-				res.status(409).json({
-					error: "User with this phone number already exists",
-					code: "CONFLICT",
+			const incomingLast10 = extractLast10Digits(phone);
+			const existingLast10 = extractLast10Digits(existingTarget.phone);
+			if (incomingLast10 !== existingLast10) {
+				if (!isAdminCaller) {
+					res.status(403).json({
+						error: "Mobile number changes require verification through support",
+						code: "PHONE_CHANGE_REQUIRES_VERIFICATION",
+					});
+					return;
+				}
+				res.status(400).json({
+					error:
+						"Use PATCH /users/:id/phone/admin with step-up verification to amend a member's mobile number",
+					code: "USE_DEDICATED_PHONE_AMEND_ENDPOINT",
 				});
 				return;
 			}
@@ -970,7 +994,6 @@ export const updateUserById: RequestHandler = async (req, res, next) => {
 			...staffRolePatch,
 			...(homeClub.set ? { homeLocationId: homeClub.value } : {}),
 			email: sanitizedEmail,
-			...(normalizedPhone ? { phone: normalizedPhone } : {}),
 			...(hashedPassword ? { passwordHash: hashedPassword } : {}),
 		};
 
@@ -1439,6 +1462,142 @@ export const updateAssignedTrainer: RequestHandler = async (req, res, next) => {
 		});
 	} catch (error) {
 		if (error instanceof ActiveXError) {
+			res.status(error.status).json({
+				error: error.message,
+				code: error.code,
+			});
+			return;
+		}
+		next(error);
+	}
+};
+
+// ── POST /users/admin/step-up ─────────────────────────────────────────────
+// Re-enter admin password → short-lived X-Step-Up-Token for sensitive user ops.
+
+export const adminUserStepUp: RequestHandler = async (req, res, next) => {
+	try {
+		const adminId = req.user?.id;
+		const password = (req.body?.password ?? "").toString();
+		if (!adminId || !password) {
+			res.status(400).json({
+				error: "Password is required",
+				code: "BAD_REQUEST",
+			});
+			return;
+		}
+
+		const admin = await Admin.findById(adminId).select("+passwordHash");
+		const hash = (admin as { passwordHash?: string } | null)?.passwordHash;
+		if (!hash || !(await verifyPassword(password, hash))) {
+			res.status(401).json({
+				error: "Invalid admin password",
+				code: "UNAUTHORIZED",
+			});
+			return;
+		}
+
+		const config = getJwtConfig();
+		if (!config) {
+			res.status(503).json({
+				error: "JWT not configured",
+				code: "NOT_IMPLEMENTED",
+			});
+			return;
+		}
+
+		res.status(200).json({
+			stepUpToken: signStepUpToken(adminId, config),
+			expiresIn: "5m",
+		});
+	} catch (error) {
+		next(error);
+	}
+};
+
+// ── PATCH /users/:id/phone/admin ──────────────────────────────────────────
+// Admin-only (with X-Step-Up-Token): amend a member's mobile number when they
+// cannot access their old SIM or request a verified support amendment.
+
+export const adminAmendUserPhone: RequestHandler = async (req, res, next) => {
+	const id = getIdParam(req.params.id);
+	if (!id) {
+		res.status(400).json({
+			error: "Validation failed",
+			code: "VALIDATION_ERROR",
+			details: { id: "Invalid user id" },
+		});
+		return;
+	}
+
+	if (!req.user || normalizeRole(req.user.role) !== "admin") {
+		res.status(403).json({ error: "Forbidden", code: "FORBIDDEN" });
+		return;
+	}
+
+	const parsedBody = adminAmendPhoneBodySchema.safeParse(req.body);
+	if (!parsedBody.success) {
+		res.status(400).json({
+			error: "Validation failed",
+			code: "VALIDATION_ERROR",
+			details: getValidationDetails(parsedBody.error.issues),
+		});
+		return;
+	}
+
+	try {
+		const result = await amendUserPhone({
+			userId: id,
+			newPhone: parsedBody.data.phone,
+			method: PhoneChangeMethod.AdminOverride,
+			verificationMode: PhoneVerificationMode.AdminIdentityVerified,
+			actorId: req.user.id,
+			actorRole: normalizeRole(req.user.role),
+			reason: parsedBody.data.reason,
+			ipAddress: req.ip,
+		});
+
+		res.status(200).json({
+			message: "Mobile number amended successfully",
+			user: result.user,
+			audit: result.audit,
+		});
+	} catch (error) {
+		if (error instanceof PhoneAmendmentError) {
+			res.status(error.status).json({
+				error: error.message,
+				code: error.code,
+				...(error.code === "INVALID_PHONE"
+					? { details: { phone: error.message } }
+					: error.code === "REASON_REQUIRED"
+						? { details: { reason: error.message } }
+						: {}),
+			});
+			return;
+		}
+		next(error);
+	}
+};
+
+// ── GET /users/:id/phone-history ──────────────────────────────────────────
+// Staff-facing immutable audit trail of mobile number amendments for a member.
+
+export const getUserPhoneHistory: RequestHandler = async (req, res, next) => {
+	const id = getIdParam(req.params.id);
+	if (!id) {
+		res.status(400).json({
+			error: "Validation failed",
+			code: "VALIDATION_ERROR",
+			details: { id: "Invalid user id" },
+		});
+		return;
+	}
+
+	try {
+		const history = await getPhoneChangeHistoryForUser(id);
+		res.status(200).json({ history });
+	} catch (error) {
+		if (error instanceof PhoneAmendmentError) {
 			res.status(error.status).json({
 				error: error.message,
 				code: error.code,

@@ -387,6 +387,9 @@ prefix and notes the aliases; every listed path exists at each alias too. See
 | GET | `/users/:id` | JWT | admin, nutritionist, user | `getUserById` |
 | GET | `/users/:id/onboarding-profile` | JWT | admin, nutritionist, user | `getOnboardingProfile` |
 | GET | `/users/:id/reports/:reportId/url` | JWT | admin, nutritionist | `getReportSignedUrl` |
+| POST | `/users/admin/step-up` | JWT | admin | `adminUserStepUp` |
+| PATCH | `/users/:id/phone/admin` | JWT + `X-Step-Up-Token` | admin | `adminAmendUserPhone` |
+| GET | `/users/:id/phone-history` | JWT | admin, frontdesk | `getUserPhoneHistory` |
 | PATCH | `/users/:id/onboard` | JWT | admin, user | `onboardUser` |
 | PATCH | `/users/:id` | JWT | admin, user | `updateUserById` |
 | DELETE | `/users/:id` | JWT | admin | `deleteUserById` |
@@ -1799,12 +1802,41 @@ Update a user.
 curl -X PATCH "https://api.example.com/users/5f1a2b3c4d5e6f7a8b9c0d1e" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{ "phone": "+15555550199" }'
+  -d '{ "username": "Updated Name" }'
 ```
 
 `homeLocationId` (alias `homeClubId`) moves or clears the member's home branch. Admins only; a member sending it on their own record is ignored. Same branch errors as `POST /users`.
+Changing `phone` to a different value is rejected on this endpoint (`403 PHONE_CHANGE_REQUIRES_VERIFICATION` for users, `400 USE_DEDICATED_PHONE_AMEND_ENDPOINT` for admins); unchanged `phone` values are ignored as a no-op for mobile client backward compatibility.
 
 **Success (200):** `{ "user": { /* ... */ } }`
+
+### POST /users/admin/step-up
+
+Re-enter the admin password to obtain a short-lived (5-minute) `X-Step-Up-Token` required for sensitive user amendments.
+
+**Auth:** Bearer (`admin`)
+
+**Body:** `{ "password": "AdminPassword123" }`
+
+**Success (200):** `{ "stepUpToken": "...", "expiresIn": "5m" }`
+
+### PATCH /users/:id/phone/admin
+
+Amend a member's registered mobile number (for example, when the member lost access to their old SIM). Clears stale `firebaseUid`, enforces duplicate protection, increments `tokenVersion` to invalidate older sessions, syncs converted `Lead` phone numbers, and writes an append-only `PhoneChangeAudit` record while preserving all `User._id`-linked memberships, bookings, credits, and invoices.
+
+**Auth:** Bearer (`admin`) + `X-Step-Up-Token` header
+
+**Body:** `{ "phone": "9876543210", "reason": "Verified government ID at front desk" }`
+
+**Success (200):** `{ "message": "Mobile number amended successfully", "user": { /* ... */ }, "audit": { /* ... */ } }`
+
+### GET /users/:id/phone-history
+
+List immutable mobile number amendment audit entries for a member, newest first.
+
+**Auth:** Bearer (`admin`, `frontdesk`)
+
+**Success (200):** `{ "history": [ /* PhoneChangeAudit[] */ ] }`
 
 ### DELETE /users/:id
 

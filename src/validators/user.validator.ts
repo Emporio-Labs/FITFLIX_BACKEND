@@ -198,10 +198,20 @@ export const assignTrainerBodySchema = z.object({
 	trainerId: z.string().min(1).nullable(),
 });
 
+export const adminAmendPhoneBodySchema = z.object({
+	phone: requiredString,
+	reason: z
+		.string()
+		.trim()
+		.min(5, "Reason must be at least 5 characters")
+		.max(500, "Reason must be at most 500 characters"),
+});
+
 export type CreateUserBody = z.infer<typeof createUserBodySchema>;
 export type UpdateUserBody = z.infer<typeof updateUserBodySchema>;
 export type UpdateMyPasswordBody = z.infer<typeof updateMyPasswordBodySchema>;
 export type AssignTrainerBody = z.infer<typeof assignTrainerBodySchema>;
+export type AdminAmendPhoneBody = z.infer<typeof adminAmendPhoneBodySchema>;
 
 export const listUsersQuerySchema = z.object({
 	search: z.string().trim().optional(),

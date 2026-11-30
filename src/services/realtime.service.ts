@@ -31,7 +31,8 @@ export type UserEvent =
 	| "bca_scan_synced"
 	| "goal_milestone"
 	| "habit_reminder"
-	| "system_test";
+	| "system_test"
+	| "phone_number_amended";
 
 export type NutritionistEvent =
 	| "new_user_assigned"

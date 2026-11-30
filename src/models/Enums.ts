@@ -263,6 +263,18 @@ export enum NotificationKind {
 	GoalMilestone = "goal_milestone",
 	HabitReminder = "habit_reminder",
 	SystemTest = "system_test",
+	PhoneNumberAmended = "phone_number_amended",
+}
+
+export enum PhoneChangeMethod {
+	AdminOverride = "ADMIN_OVERRIDE",
+	UserOtp = "USER_OTP",
+}
+
+export enum PhoneVerificationMode {
+	AdminIdentityVerified = "ADMIN_IDENTITY_VERIFIED",
+	OtpDual = "OTP_DUAL",
+	OtpNewOnly = "OTP_NEW_ONLY",
 }
 
 export enum WaitlistStatus {

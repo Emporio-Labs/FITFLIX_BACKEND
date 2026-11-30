@@ -108,6 +108,9 @@ export const signAuthToken = (
 		sub: user.id,
 		email: user.email,
 		role: user.role,
+		...(typeof user.tokenVersion === "number" && user.tokenVersion > 0
+			? { tv: user.tokenVersion }
+			: {}),
 	};
 
 	return jwt.sign(payload, config.secret, buildSignOptions(config));
@@ -231,9 +234,10 @@ export const verifyAuthToken = (
 		return null;
 	}
 
-	const { sub, email, role } = payload as JwtPayload & {
+	const { sub, email, role, tv } = payload as JwtPayload & {
 		email?: unknown;
 		role?: unknown;
+		tv?: unknown;
 	};
 
 	if (typeof sub !== "string" || typeof email !== "string") {
@@ -248,6 +252,7 @@ export const verifyAuthToken = (
 		id: sub,
 		email,
 		role,
+		tokenVersion: typeof tv === "number" && Number.isFinite(tv) ? tv : 0,
 	};
 };
 

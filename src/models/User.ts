@@ -71,6 +71,9 @@ const userSchema = new mongoose.Schema(
 		emergencyContact: { type: String, default: undefined },
 		address: { type: String, default: undefined },
 		passwordHash: { type: String, select: false },
+		// Monotonic auth epoch incremented when a security-sensitive identity
+		// attribute (such as registered phone) is amended, invalidating older JWTs.
+		tokenVersion: { type: Number, default: 0, select: false },
 		// Community account gate. Insider/outsider is DERIVED from membership;
 		// this only governs suspend/ban. Legacy users without the field read as
 		// active (default applied on hydration; treat undefined as active in code).

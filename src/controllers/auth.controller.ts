@@ -3,6 +3,7 @@ import Admin from "../models/Admin";
 
 import { type Gender, OnboardingStep } from "../models/Enums";
 import { recordAppSignupLead } from "../utils/lead-match";
+import RevokedSession from "../models/RevokedSession";
 import TokenBlacklist from "../models/TokenBlacklist";
 import Trainer from "../models/Trainer";
 import User from "../models/User";
@@ -82,6 +83,7 @@ type AuthDocument = {
 	// sports scientist or doctor who happens to be stored as a User. It
 	// overrides the "user" role in the issued token; see matchAccount.
 	staffRole?: string | null;
+	tokenVersion?: number;
 };
 
 type LoginUserPayload = {
@@ -127,6 +129,7 @@ const matchAccount = async (
 		id: account._id.toString(),
 		email: account.email ?? "",
 		role: effectiveRole,
+		tokenVersion: account.tokenVersion ?? 0,
 	} as const;
 };
 
@@ -265,7 +268,7 @@ export const login: RequestHandler = async (req, res, next) => {
 		const emailRegex = new RegExp(`^${escapedEmail}$`, "i");
 
 		const [user, admin, trainer] = await Promise.all([
-			User.findOne({ email: emailRegex }).select("+passwordHash"),
+			User.findOne({ email: emailRegex }).select("+passwordHash +tokenVersion"),
 			Admin.findOne({ email: emailRegex }).select("+passwordHash"),
 			Trainer.findOne({ email: emailRegex }).select("+passwordHash"),
 		]);
@@ -378,6 +381,17 @@ export const refreshAccessToken: RequestHandler = async (req, res, next) => {
 	}
 
 	try {
+		const revoked = await RevokedSession.findOne({ userId: user.id })
+			.select("minTokenVersion")
+			.lean<{ minTokenVersion?: number } | null>();
+		if (revoked && (user.tokenVersion ?? 0) < (revoked.minTokenVersion ?? 0)) {
+			res.status(401).json({
+				message: "Session has been invalidated. Please sign in again.",
+				code: "SESSION_INVALIDATED",
+			});
+			return;
+		}
+
 		// Refresh must not upgrade an admin into a long-lived unscoped session:
 		// without this, a refreshed admin token would outlive (240d vs 30m) and
 		// out-scope the one login issues, silently undoing the admin hardening.

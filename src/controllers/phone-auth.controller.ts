@@ -26,6 +26,7 @@ type UserAuthDoc = {
 	email?: string | null;
 	onboarded?: boolean;
 	onboardingStatus?: unknown;
+	tokenVersion?: number;
 };
 
 /** Default onboardingStatus block — mirrors the email/password signup flow. */
@@ -50,6 +51,7 @@ const buildAuthResponse = (user: UserAuthDoc) => {
 		id: user._id.toString(),
 		email: user.email ?? "",
 		role: "user",
+		tokenVersion: user.tokenVersion ?? 0,
 	};
 
 	const jwtConfig = getJwtConfig();
@@ -129,17 +131,17 @@ export const verifyPhone: RequestHandler = async (req, res, next) => {
 
 	try {
 		// Prefer the stable Firebase UID; fall back to phone to link pre-existing
-		// accounts created before phone auth existed.
+		// accounts created before phone auth existed (or after an admin override).
 		let user = await User.findOne({ firebaseUid }).select(
-			"email onboarded onboardingStatus",
+			"email onboarded onboardingStatus isActive status +tokenVersion",
 		);
 
 		if (!user) {
 			user = await User.findOne({ phone: { $regex: new RegExp(last10 + "$") } }).select(
-				"email onboarded onboardingStatus firebaseUid",
+				"email onboarded onboardingStatus firebaseUid isActive status +tokenVersion",
 			);
 
-			// Backfill firebaseUid on a legacy account matched by phone.
+			// Backfill firebaseUid on a legacy account or post-override account matched by phone.
 			if (user && !(user as { firebaseUid?: string }).firebaseUid) {
 				await User.updateOne(
 					{ _id: user._id },
@@ -150,6 +152,17 @@ export const verifyPhone: RequestHandler = async (req, res, next) => {
 
 		if (!user) {
 			res.status(200).json({ isNewUser: true, phoneNumber: last10 });
+			return;
+		}
+
+		if (
+			(user as { isActive?: boolean }).isActive === false ||
+			(user as { status?: string }).status === "banned"
+		) {
+			res.status(403).json({
+				error: "This account is inactive or suspended.",
+				code: "FORBIDDEN",
+			});
 			return;
 		}
 

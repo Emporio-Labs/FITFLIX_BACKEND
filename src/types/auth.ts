@@ -19,4 +19,5 @@ export type AuthenticatedUser = {
 	id: string;
 	email: string;
 	role: AppUserRole;
+	tokenVersion?: number;
 };

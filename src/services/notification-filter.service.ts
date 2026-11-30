@@ -58,6 +58,7 @@ const TRANSACTIONAL_KINDS = new Set<NotificationKind>([
 	NotificationKind.AppointmentCancelled,
 	NotificationKind.AppointmentRescheduled,
 	NotificationKind.WaitlistPromoted,
+	NotificationKind.PhoneNumberAmended,
 ]);
 
 /**
