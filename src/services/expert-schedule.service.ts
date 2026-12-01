@@ -8,12 +8,12 @@ import {
 	UnifiedBookingStatus,
 } from "../models/Enums";
 import ExpertSchedule from "../models/ExpertSchedule";
-import Location from "../models/Location";
 import OperationalAlert from "../models/OperationalAlert";
 import Trainer from "../models/Trainer";
 import UnifiedBooking from "../models/UnifiedBooking";
 import User from "../models/User";
 import { getEffectiveAlertRule } from "../utils/default-alert-rules";
+import { resolveAlertBranchId } from "../utils/location.resolver";
 import { emitOperationalAlert } from "./realtime.service";
 import {
 	type CanonicalAppointmentMode,
@@ -248,7 +248,7 @@ export const updateExpertSchedule = async (
 						(booking.userId as any)?.name ||
 						"Member";
 					const memberPhone = (booking.userId as any)?.phone || "";
-					const branchId = booking.locationId || (await resolveLocationId());
+					const branchId = await resolveAlertBranchId(booking.locationId);
 
 					const rule = await getEffectiveAlertRule(AlertType.ExpertUnavailable);
 					const alert = await OperationalAlert.create({
@@ -294,11 +294,6 @@ export const updateExpertSchedule = async (
 	return schedule;
 };
 
-async function resolveLocationId(): Promise<mongoose.Types.ObjectId> {
-	const loc = await Location.findOne().select("_id").lean();
-	if (loc?._id) return loc._id as mongoose.Types.ObjectId;
-	return new mongoose.Types.ObjectId();
-}
 
 const parseTimeToMinutes = (timeStr: string): number => {
 	const [h, m] = String(timeStr).split(":").map(Number);

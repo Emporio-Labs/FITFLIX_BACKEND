@@ -13,6 +13,7 @@ import FitflixEvent from "../models/FitflixEvent";
 import { createEventSchema, updateEventSchema } from "../validators/event.validator";
 import { getS3ObjectStream, uploadToS3 } from "../utils/s3.service";
 import { getActiveMembership } from "../utils/membership.guard";
+import { escapeRegex } from "../utils/regex";
 import { normalizeRole } from "../middleware/rbac.middleware";
 import type { AuthenticatedUser } from "../types/auth";
 
@@ -97,7 +98,7 @@ export const getEvents: RequestHandler = async (req, res, next) => {
 			filter.eventType = req.query.eventType.trim();
 		}
 		if (req.query.search && typeof req.query.search === "string") {
-			const s = req.query.search.trim();
+			const s = escapeRegex(req.query.search.trim());
 			filter.$or = [
 				{ title: { $regex: s, $options: "i" } },
 				{ slug: { $regex: s, $options: "i" } },
@@ -863,7 +864,7 @@ export const getEventRegistrations: RequestHandler = async (req, res, next) => {
 			filter.paymentStatus = req.query.paymentStatus.trim();
 		}
 		if (req.query.search && typeof req.query.search === "string") {
-			const s = req.query.search.trim();
+			const s = escapeRegex(req.query.search.trim());
 			filter.$or = [
 				{ attendeeName: { $regex: s, $options: "i" } },
 				{ attendeeEmail: { $regex: s, $options: "i" } },

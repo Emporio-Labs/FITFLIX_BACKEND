@@ -59,6 +59,7 @@ import {
 	getPhoneChangeHistoryForUser,
 	PhoneAmendmentError,
 } from "../services/phone-amendment.service";
+import { escapeRegex } from "../utils/regex";
 import { assertTrainerOwnsMember } from "../services/trainerRoster.service";
 import { assertNutritionistOwnsMember } from "../services/nutritionistRoster.service";
 import {
@@ -269,7 +270,7 @@ export const getAllUsers: RequestHandler = async (req, res, next) => {
 			"homeLocationId",
 		);
 		if (search) {
-			const searchRegex = new RegExp(search, "i");
+			const searchRegex = new RegExp(escapeRegex(String(search)), "i");
 			filter.$or = [
 				{ username: { $regex: searchRegex } },
 				{ email: { $regex: searchRegex } },
