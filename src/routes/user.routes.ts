@@ -1,5 +1,7 @@
 import { Router } from "express";
 import {
+	adminAmendUserPhone,
+	adminUserStepUp,
 	createUser,
 	deleteUserById,
 	getAllUsers,
@@ -11,12 +13,14 @@ import {
 	getReportSignedUrl,
 	getUserBcaMetrics,
 	getUserById,
+	getUserPhoneHistory,
 	onboardUser,
 	syncMyBcaMetrics,
 	updateAssignedTrainer,
 	updateMyPassword,
 	updateUserById,
 } from "../controllers/user.controller";
+import { requireStepUp } from "../middleware/community-admin.middleware";
 import { authenticateToken } from "../middleware/jwt-auth.middleware";
 import { authorize } from "../middleware/rbac.middleware";
 
@@ -24,6 +28,7 @@ const userRouter = Router();
 
 userRouter.use(authenticateToken);
 userRouter.post("/", authorize(["admin"]), createUser);
+userRouter.post("/admin/step-up", authorize(["admin"]), adminUserStepUp);
 userRouter.get(
 	"/",
 	authorize(["admin", "doctor", "nutritionist", "sports_scientist", "trainer", "frontdesk"]),
@@ -64,6 +69,17 @@ userRouter.patch(
 	"/:id/assigned-trainer",
 	authorize(["admin"]),
 	updateAssignedTrainer,
+);
+userRouter.patch(
+	"/:id/phone/admin",
+	authorize(["admin"]),
+	requireStepUp,
+	adminAmendUserPhone,
+);
+userRouter.get(
+	"/:id/phone-history",
+	authorize(["admin", "frontdesk"]),
+	getUserPhoneHistory,
 );
 userRouter.patch("/:id", authorize(["admin", "user"]), updateUserById);
 userRouter.delete("/:id", authorize(["admin"]), deleteUserById);

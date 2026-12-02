@@ -143,6 +143,7 @@ function mapKindToUserEvent(kind: NotificationKind): UserEvent {
 		[NotificationKind.GoalMilestone]: "goal_milestone",
 		[NotificationKind.HabitReminder]: "habit_reminder",
 		[NotificationKind.SystemTest]: "system_test",
+		[NotificationKind.PhoneNumberAmended]: "phone_number_amended",
 	};
 	return map[kind];
 }

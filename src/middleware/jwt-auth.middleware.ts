@@ -1,4 +1,6 @@
 import type { RequestHandler } from "express";
+import mongoose from "mongoose";
+import RevokedSession from "../models/RevokedSession";
 import TokenBlacklist from "../models/TokenBlacklist";
 import { getJwtConfig, verifyAuthToken } from "../utils/jwt";
 
@@ -47,6 +49,19 @@ export const authenticateToken: RequestHandler = async (req, res, next) => {
 	if (!user) {
 		res.status(401).json({ message: "Invalid or expired token" });
 		return;
+	}
+
+	if (mongoose.Types.ObjectId.isValid(user.id)) {
+		const revoked = await RevokedSession.findOne({ userId: user.id })
+			.select("minTokenVersion")
+			.lean<{ minTokenVersion?: number } | null>();
+		if (revoked && (user.tokenVersion ?? 0) < (revoked.minTokenVersion ?? 0)) {
+			res.status(401).json({
+				message: "Session has been invalidated. Please sign in again.",
+				code: "SESSION_INVALIDATED",
+			});
+			return;
+		}
 	}
 
 	req.user = user;
