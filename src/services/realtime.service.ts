@@ -32,7 +32,11 @@ export type UserEvent =
 	| "goal_milestone"
 	| "habit_reminder"
 	| "system_test"
-	| "phone_number_amended";
+	| "phone_number_amended"
+	| "session_live_now"
+	| "session_live_ended"
+	| "credits_deducted"
+	| "credits_low";
 
 export type NutritionistEvent =
 	| "new_user_assigned"
