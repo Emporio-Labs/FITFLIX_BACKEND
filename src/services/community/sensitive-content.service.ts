@@ -3,6 +3,7 @@ import { NotificationChannel, NotificationKind, PostStatus, ReportTargetType } f
 import Post from "../../models/Post";
 import Report from "../../models/Report";
 import { notify } from "../notification.service";
+import { screenPostImages } from "./image-screening.service";
 
 /**
  * Sensitive post detection (Phase 2 US-A-09).
@@ -13,8 +14,9 @@ import { notify } from "../notification.service";
  * automatic report, and its author is told. An admin who dismisses that
  * report releases the post; "delete content" removes it for good.
  *
- * Text only. Image screening would need an external vision service and is
- * not part of this.
+ * Images: with POST_IMAGE_SCREENING=1, a post whose images AWS Rekognition
+ * labels as clearly unacceptable is held the same way (source
+ * `auto_image`); see image-screening.service.ts.
  *
  * The list is deliberately conservative for a fitness community: words like
  * "kill" or "shot" appear in ordinary workout talk, so only terms with no
@@ -100,7 +102,8 @@ type HoldablePost = {
  */
 export async function holdPostIfSensitive(
 	postId: string,
-): Promise<{ held: boolean; terms: string[] }> {
+	options: { screenImages?: boolean } = {},
+): Promise<{ held: boolean; terms: string[]; source?: "auto_keyword" | "auto_image" }> {
 	try {
 		const post = await Post.findById(postId)
 			.select("authorId title content description status isOfficial deletedAt")
@@ -108,7 +111,19 @@ export async function holdPostIfSensitive(
 		if (!post || post.isOfficial || post.deletedAt || post.status !== PostStatus.Published) {
 			return { held: false, terms: [] };
 		}
-		const terms = findSensitiveTerms(post.title, post.content, post.description);
+		let terms = findSensitiveTerms(post.title, post.content, post.description);
+		let source: "auto_keyword" | "auto_image" = "auto_keyword";
+		let reason = `Auto-flagged for review: contains ${terms.map((t) => `"${t}"`).join(", ")}`;
+		// Images are screened on create, and on an edit that changes them
+		// (each screen is a paid Rekognition call per image).
+		if (terms.length === 0 && options.screenImages !== false) {
+			const images = await screenPostImages(String(post._id));
+			if (images.flagged) {
+				terms = images.labels.map((l) => `image: ${l}`);
+				source = "auto_image";
+				reason = `Auto-flagged for review: an image looks like ${images.labels.join(", ")}`;
+			}
+		}
 		if (terms.length === 0) return { held: false, terms };
 
 		const updated = await Post.updateOne(
@@ -116,7 +131,7 @@ export async function holdPostIfSensitive(
 			{
 				$set: {
 					status: PostStatus.Archived,
-					moderationHold: { heldAt: new Date(), terms, source: "auto_keyword" },
+					moderationHold: { heldAt: new Date(), terms, source },
 				},
 			},
 		);
@@ -128,7 +143,7 @@ export async function holdPostIfSensitive(
 				source: "auto",
 				targetType: ReportTargetType.Post,
 				targetId: post._id,
-				reason: `Auto-flagged for review: contains ${terms.map((t) => `"${t}"`).join(", ")}`,
+				reason,
 				note: "Hidden from the feed until reviewed. Dismiss to publish it again; delete to remove it.",
 			});
 		} catch (err: any) {
@@ -139,7 +154,7 @@ export async function holdPostIfSensitive(
 		if (post.authorId) {
 			await notifyAuthor(String(post.authorId), String(post._id), POST_HIDDEN_MESSAGE);
 		}
-		return { held: true, terms };
+		return { held: true, terms, source };
 	} catch (err) {
 		console.error("[sensitive-content] hold failed", err);
 		return { held: false, terms: [] };

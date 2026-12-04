@@ -906,7 +906,10 @@ export async function editPost(
 	});
 
 	// An edit can add a listed term to a published post; re-check it.
-	await holdPostIfSensitive(String(updated._id));
+	await holdPostIfSensitive(String(updated._id), {
+		// Re-screen images only when the edit replaced them.
+		screenImages: updates.images !== undefined,
+	});
 
 	return loadPostResponse(String(updated._id), {}, actingUserId);
 }
