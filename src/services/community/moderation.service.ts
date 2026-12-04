@@ -19,6 +19,11 @@ import User from "../../models/User";
 import { generateSignedUrl } from "../../utils/s3.service";
 import { withOptionalTransaction } from "../../utils/transaction";
 import { authorFor, resolveCommunityAuthors } from "./author";
+import {
+	notifyAuthor,
+	POST_REMOVED_MESSAGE,
+	releaseHeldPost,
+} from "./sensitive-content.service";
 import type { FileRef, ImageRef, VideoRef } from "./post.service";
 
 type Session = mongoose.ClientSession | undefined;
@@ -71,13 +76,15 @@ export async function adminDeletePost(
 	reason: string,
 ): Promise<boolean> {
 	const clean = requireReason(reason);
-	return withOptionalTransaction(async (session) => {
+	let authorId: string | null = null;
+	const deleted = await withOptionalTransaction(async (session) => {
 		const post = await Post.findOneAndUpdate(
 			{ _id: postId, deletedAt: null },
 			{ $set: { deletedAt: new Date() } },
 			{ returnDocument: "after", ...opt(session) },
 		);
 		if (!post) return false;
+		authorId = post.authorId && !post.isOfficial ? String(post.authorId) : null;
 		await audit(session, {
 			adminId,
 			action: ModerationActionType.Delete,
@@ -87,6 +94,12 @@ export async function adminDeletePost(
 		});
 		return true;
 	});
+	// Tell the author their post was removed (US-A-09). Official posts are
+	// admin-authored, so there is nobody to tell.
+	if (deleted && authorId) {
+		void notifyAuthor(authorId, postId, POST_REMOVED_MESSAGE);
+	}
+	return deleted;
 }
 
 export async function adminRestorePost(
@@ -599,7 +612,7 @@ export async function resolveReport(
 		requireReason(reason);
 	}
 
-	return withOptionalTransaction(async (session) => {
+	const result = await withOptionalTransaction(async (session) => {
 		// 1. Perform the action.
 		if (action === "delete_content") {
 			if (report.targetType === "post") {
@@ -659,6 +672,19 @@ export async function resolveReport(
 		});
 		return { ok: true };
 	});
+
+	// After the transaction: side effects that must not roll it back.
+	if (result.ok && report.targetType === "post") {
+		if (action === "dismiss") {
+			// A post held by sensitive-content detection goes back in the feed.
+			await releaseHeldPost(report.targetId).catch((err) =>
+				console.error("[moderation] release held post failed", err),
+			);
+		} else if (action === "delete_content" && subjectUserId) {
+			void notifyAuthor(subjectUserId, String(report.targetId), POST_REMOVED_MESSAGE);
+		}
+	}
+	return result;
 }
 
 // ────────────────────────────────────────────────────────────────────────────

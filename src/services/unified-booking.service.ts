@@ -45,6 +45,10 @@ export class SlotConflictError extends Error {
 	}
 }
 
+/** A unique-index violation: the expert/time guard caught a race the read missed. */
+const isDuplicateKey = (error: unknown): boolean =>
+	(error as { code?: number } | null)?.code === 11000;
+
 export class InsufficientQuotaError extends Error {
 	constructor(message = "You have 0 active PT sessions remaining in your current billing cycle.") {
 		super(message);
@@ -230,7 +234,18 @@ export const createPersonalTrainingBooking = async (params: {
 			booking.zegoRoomId = `session_${booking._id.toString()}`;
 		}
 
-		await booking.save({ session });
+		try {
+			await booking.save({ session });
+		} catch (error) {
+			// Two requests passed the overlap check above at the same moment; the
+			// unique index on {expertId, bookingDate, startTime} let one through.
+			if (isDuplicateKey(error)) {
+				throw new SlotConflictError(
+					`Trainer ${trainer.trainerName} was just booked for ${params.startTime}. Please pick another time.`,
+				);
+			}
+			throw error;
+		}
 		return booking;
 	}).then(async (booking) => {
 		// FX-25 · notify the trainer that a new 1-on-1 was booked with them.
@@ -434,10 +449,47 @@ export const reschedulePersonalTrainingBooking = async (params: {
 		throw new Error("Unauthorized to reschedule this booking");
 	}
 
-	booking.bookingDate = new Date(bookingDate);
+	// Same overlap rule as booking: the trainer can't hold two sessions at once.
+	// Without it a member (or trainer) could move a session onto a time that
+	// already belongs to someone else.
+	const newDate = new Date(bookingDate);
+	const dayStart = new Date(newDate);
+	dayStart.setUTCHours(0, 0, 0, 0);
+	const dayEnd = new Date(newDate);
+	dayEnd.setUTCHours(23, 59, 59, 999);
+	const clash = booking.expertId
+		? await UnifiedBooking.findOne({
+				_id: { $ne: booking._id },
+				expertId: booking.expertId,
+				bookingDate: { $gte: dayStart, $lte: dayEnd },
+				status: {
+					$in: [UnifiedBookingStatus.PENDING, UnifiedBookingStatus.CONFIRMED],
+				},
+				startTime: { $lt: endTime },
+				endTime: { $gt: startTime },
+			})
+				.select("startTime endTime")
+				.lean<{ startTime: string; endTime: string } | null>()
+		: null;
+	if (clash) {
+		throw new SlotConflictError(
+			`The trainer already has a session from ${clash.startTime} to ${clash.endTime}.`,
+		);
+	}
+
+	booking.bookingDate = newDate;
 	booking.startTime = startTime;
 	booking.endTime = endTime;
-	await booking.save();
+	try {
+		await booking.save();
+	} catch (error) {
+		if (isDuplicateKey(error)) {
+			throw new SlotConflictError(
+				`That time was just booked with this trainer. Please pick another.`,
+			);
+		}
+		throw error;
+	}
 
 	// FX-41.5: Auto-resolve any operational alert for this booking on reschedule
 	void autoResolveOperationalAlerts(

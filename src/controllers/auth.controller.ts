@@ -23,6 +23,7 @@ import {
 } from "../utils/password";
 import type { AppUserRole } from "../types/auth";
 import { isEmailInUseAcrossSystem } from "../utils/email-uniqueness";
+import { resolveTokenBranchIds, resolveTokenMemberType } from "../utils/token-branches";
 import {
 	loginBodySchema,
 	refreshTokenBodySchema,
@@ -306,15 +307,22 @@ export const login: RequestHandler = async (req, res, next) => {
 			return;
 		}
 
+		// Carry the login's branch in the token (US-MB-06; a hint for clients).
+		const tokenAccount = {
+			...matchedAccount,
+			branchIds: await resolveTokenBranchIds(matchedAccount),
+			memberType: await resolveTokenMemberType(matchedAccount),
+		};
+
 		// Admins get a short-lived, scoped session; everyone else keeps the long
 		// (240d) member session.
 		const accessToken =
-			matchedAccount.role === "admin"
-				? signAdminToken(matchedAccount, jwtConfig)
-				: signAuthToken(matchedAccount, jwtConfig);
+			tokenAccount.role === "admin"
+				? signAdminToken(tokenAccount, jwtConfig)
+				: signAuthToken(tokenAccount, jwtConfig);
 		const refreshConfig = getJwtRefreshConfig();
 		const refreshToken = refreshConfig
-			? signRefreshToken(matchedAccount, refreshConfig)
+			? signRefreshToken(tokenAccount, refreshConfig)
 			: null;
 
 		const userPayload = buildLoginUserPayload(matchedAccount, user);
@@ -396,6 +404,9 @@ export const refreshAccessToken: RequestHandler = async (req, res, next) => {
 		// without this, a refreshed admin token would outlive (240d vs 30m) and
 		// out-scope the one login issues, silently undoing the admin hardening.
 		const isAdmin = user.role === "admin";
+		// Re-read the branch so a member who changed home club gets the new one.
+		user.branchIds = await resolveTokenBranchIds(user);
+		user.memberType = await resolveTokenMemberType(user);
 		const accessToken = isAdmin
 			? signAdminToken(user, jwtConfig)
 			: signAuthToken(user, jwtConfig);

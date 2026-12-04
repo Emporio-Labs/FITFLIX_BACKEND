@@ -23,8 +23,13 @@ import {
 import { requireStepUp } from "../middleware/community-admin.middleware";
 import { authenticateToken } from "../middleware/jwt-auth.middleware";
 import { authorize } from "../middleware/rbac.middleware";
+import { branchGuard } from "../middleware/branch-guard.middleware";
+import User from "../models/User";
 
 const userRouter = Router();
+
+// Staff only open members of their own branch (FX-21 / US-QA-01).
+const userBranch = branchGuard(User, "homeLocationId");
 
 userRouter.use(authenticateToken);
 userRouter.post("/", authorize(["admin"]), createUser);
@@ -47,21 +52,25 @@ userRouter.patch("/me/password", authorize(["user"]), updateMyPassword);
 userRouter.get(
 	"/:id",
 	authorize(["admin", "doctor", "nutritionist", "sports_scientist", "trainer", "frontdesk", "user"]),
+	userBranch,
 	getUserById,
 );
 userRouter.get(
 	"/:id/onboarding-profile",
 	authorize(["admin", "doctor", "nutritionist", "sports_scientist", "trainer", "frontdesk", "user"]),
+	userBranch,
 	getOnboardingProfile,
 );
 userRouter.get(
 	"/:id/reports/:reportId/url",
 	authorize(["admin", "doctor", "nutritionist", "sports_scientist", "trainer", "frontdesk"]),
+	userBranch,
 	getReportSignedUrl,
 );
 userRouter.get(
 	"/:id/bca-metrics",
 	authorize(["admin", "frontdesk", "sports_scientist", "nutritionist", "trainer"]),
+	userBranch,
 	getUserBcaMetrics,
 );
 userRouter.patch("/:id/onboard", authorize(["admin", "user"]), onboardUser);
@@ -79,6 +88,7 @@ userRouter.patch(
 userRouter.get(
 	"/:id/phone-history",
 	authorize(["admin", "frontdesk"]),
+	userBranch,
 	getUserPhoneHistory,
 );
 userRouter.patch("/:id", authorize(["admin", "user"]), updateUserById);

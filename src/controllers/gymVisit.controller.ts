@@ -403,6 +403,8 @@ export const getVisitAnalytics: RequestHandler = async (req, res, next) => {
 
 		const match: Record<string, unknown> = {
 			checkInAt: { $gte: fromDate, $lte: toDate },
+			// Front desk sees its own branch only (FX-21).
+			...(await branchFilter(req)),
 		};
 
 		const byDay = await GymVisit.aggregate([

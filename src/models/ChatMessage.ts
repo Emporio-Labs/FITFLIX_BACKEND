@@ -26,6 +26,9 @@ const chatMessageSchema = new mongoose.Schema(
 				"audio",
 				"activity_card",
 				"exercise_share",
+				"file",
+				// A member's shared meal log (US-TN-09); payload built server-side.
+				"meal_log",
 			],
 			default: "text",
 		},
@@ -44,6 +47,7 @@ const chatMessageSchema = new mongoose.Schema(
 					durationSeconds: { type: Number, default: undefined },
 					width: { type: Number, default: undefined },
 					height: { type: Number, default: undefined },
+					fileName: { type: String, default: undefined },
 				},
 				{ _id: false },
 			),

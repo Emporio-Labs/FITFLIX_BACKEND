@@ -199,7 +199,20 @@ export const acceptBooking: RequestHandler = async (req, res, next) => {
 			booking.zegoRoomId = ssRoomIdFor(booking._id);
 		}
 
-		await booking.save();
+		try {
+			await booking.save();
+		} catch (error) {
+			// The unique index on {expertId, bookingDate, startTime}: this expert
+			// already holds an active booking at that time.
+			if ((error as { code?: number }).code === 11000) {
+				res.status(409).json({
+					error: "This expert already has a session at that time. Assign another expert or ask the member to pick a new time.",
+					code: "SLOT_CONFLICT",
+				});
+				return;
+			}
+			throw error;
+		}
 
 		res.status(200).json({
 			message: "Sports scientist booking accepted",

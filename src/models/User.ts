@@ -40,6 +40,14 @@ const userSchema = new mongoose.Schema(
 			default: null,
 			index: true,
 		},
+		// US-MB-10: "offline" = in-gym member (default), "online" = remote
+		// member. Online members are refused in-gym bookings (utils/member-type.ts).
+		// Set by the front desk only.
+		memberType: {
+			type: String,
+			enum: ["offline", "online"],
+			default: "offline",
+		},
 		dateOfBirth: { type: Date, default: undefined },
 		// DPDP Act 2023 consent, granular and separate on purpose. This is NOT
 		// onboardingStatus.consentCompleted — that one covers health onboarding,

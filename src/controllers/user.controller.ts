@@ -415,6 +415,7 @@ export const getAllUsers: RequestHandler = async (req, res, next) => {
 					updatedAt: 1,
 					homeLocationId: 1,
 					homeClubId: "$homeLocationId",
+					memberType: { $ifNull: ["$memberType", "offline"] },
 					onboarded: {
 						$ifNull: ["$onboarded", "$onboardingStatus.onboardingCompleted"],
 					},
@@ -928,6 +929,7 @@ export const updateUserById: RequestHandler = async (req, res, next) => {
 			staffRole,
 			homeLocationId,
 			homeClubId,
+			memberType,
 			...rest
 		} = parsedBody.data;
 		// PATCH /users/:id is reachable by the member themselves. `staffRole` is
@@ -937,6 +939,9 @@ export const updateUserById: RequestHandler = async (req, res, next) => {
 		const isAdminCaller = normalizeRole(req.user.role) === "admin";
 		const staffRolePatch =
 			staffRole !== undefined && isAdminCaller ? { staffRole } : {};
+		// Online vs in-gym decides what a member may book (US-MB-10): desk only.
+		const memberTypePatch =
+			memberType !== undefined && isAdminCaller ? { memberType } : {};
 		// The home club decides which branch's classes and offers a member sees,
 		// so moving it is the desk's call, not the member's.
 		const homeClub = isAdminCaller
@@ -993,6 +998,7 @@ export const updateUserById: RequestHandler = async (req, res, next) => {
 		const updatePayload = {
 			...rest,
 			...staffRolePatch,
+			...memberTypePatch,
 			...(homeClub.set ? { homeLocationId: homeClub.value } : {}),
 			email: sanitizedEmail,
 			...(hashedPassword ? { passwordHash: hashedPassword } : {}),

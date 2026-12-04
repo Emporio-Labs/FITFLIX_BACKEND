@@ -19,10 +19,10 @@ import {
 	SUGGEST_LOST_AFTER_DAYS,
 } from "../utils/lead-outcomes";
 import {
-	buildLocationFilter,
 	LocationError,
 	mapLocationError,
 } from "../utils/location.resolver";
+import { branchFilter } from "../utils/branch-scope";
 
 const isoDate = z
 	.string()
@@ -191,9 +191,9 @@ export const getLeadAnalytics: RequestHandler = async (req, res, next) => {
 			res.status(400).json({ message: "Invalid from/to date" });
 			return;
 		}
-		const locationFilter = buildLocationFilter(
-			typeof req.query.locationId === "string" ? req.query.locationId : undefined,
-		);
+		// Staff get their own branch whatever ?locationId= says (FX-21);
+		// an admin gets the branch they picked, or all.
+		const locationFilter: Record<string, any> = await branchFilter(req);
 		const range = { $gte: from, $lte: to };
 
 		// ── Cohort: leads that came in during the range ──────────────────

@@ -155,6 +155,7 @@ export const createUserBodySchema = z.object({
 	staffRole: optionalStaffRole,
 	homeLocationId: optionalHomeLocationId,
 	homeClubId: optionalHomeLocationId,
+	memberType: z.enum(["offline", "online"]).optional(),
 });
 
 export const updateUserBodySchema = z
@@ -179,6 +180,7 @@ export const updateUserBodySchema = z
 		staffRole: optionalStaffRole,
 		homeLocationId: optionalHomeLocationId,
 		homeClubId: optionalHomeLocationId,
+		memberType: z.enum(["offline", "online"]).optional(),
 	})
 	.refine((payload) => Object.keys(payload).length > 0, {
 		message: "At least one field is required",

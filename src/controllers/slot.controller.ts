@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import mongoose from "mongoose";
 import { ExpertType } from "../models/Enums";
 import Slot from "../models/Slots";
+import User from "../models/User";
 import {
 	createSlotBodySchema,
 	updateSlotBodySchema,
@@ -341,7 +342,15 @@ export const getAvailableSlots: RequestHandler = async (req, res, next) => {
 
 export const getAllSlots: RequestHandler = async (req, res, next) => {
 	try {
-		const slots = await Slot.find(await branchFilter(req));
+		const filter: Record<string, unknown> = await branchFilter(req);
+		// A member who names no club sees their home club's slots plus the
+		// company-wide ones (no branch), like the class list (FX-21).
+		if (req.user?.role === "user" && !("locationId" in filter)) {
+			const member = await User.findById(req.user.id).select("homeLocationId").lean();
+			const home = (member as { homeLocationId?: unknown } | null)?.homeLocationId;
+			if (home) filter.locationId = { $in: [home, null] };
+		}
+		const slots = await Slot.find(filter);
 		res.status(200).json({ slots });
 	} catch (error) {
 		next(error);

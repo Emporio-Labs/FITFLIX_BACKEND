@@ -5,6 +5,7 @@ import Location from "../models/Location";
 import User from "../models/User";
 import { AlertStatus } from "../models/Enums";
 import { normalizeRole } from "../middleware/rbac.middleware";
+import { resolveBranchScope } from "../utils/branch-scope";
 import {
 	generateAlertReportCsv,
 	getAlertSlaReport,
@@ -54,10 +55,12 @@ export const getOperationalAlerts: RequestHandler = async (req, res, next) => {
 	try {
 		const match: Record<string, any> = {};
 
-		// Branch scoping (FX-35.5)
-		const userLocationId = (req.user as any).locationId;
-		if (userLocationId && mongoose.Types.ObjectId.isValid(userLocationId)) {
-			match.branchId = new mongoose.Types.ObjectId(userLocationId);
+		// Branch scoping (FX-35.5, FX-21): staff are held to their own branch
+		// (Trainer.locationId / User.homeLocationId); admins pick with ?branchId=.
+		const staffBranch =
+			normalizeRole(req.user.role) === "admin" ? null : await resolveBranchScope(req);
+		if (staffBranch) {
+			match.branchId = new mongoose.Types.ObjectId(staffBranch);
 		} else if (parsed.data.branchId && mongoose.Types.ObjectId.isValid(parsed.data.branchId)) {
 			match.branchId = new mongoose.Types.ObjectId(parsed.data.branchId);
 		}

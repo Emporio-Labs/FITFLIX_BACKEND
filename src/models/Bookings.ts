@@ -75,6 +75,37 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({ user: 1, sessionId: 1 });
 
+// One live booking per member per class session. The registration engine's
+// "already registered" check is a read followed by a write, so a member who
+// taps Book several times at once got one booking per tap (and was charged
+// for each). Cancelled rows are left out so a member can cancel and rebook.
+// Every non-cancelled status is listed: `$nin` isn't allowed in a partial
+// index. Kept separate from the plain index above (same keys, different name)
+// so deploying it doesn't need that index dropped first.
+export const ACTIVE_GROUP_BOOKING_STATUSES = [
+	"Booked",
+	"Confirmed",
+	"Pending",
+	"Attended",
+	"Unattended",
+	"Consumed",
+] as const;
+
+export const BOOKING_MEMBER_SESSION_INDEX = {
+	name: "uniq_active_member_session",
+	key: { user: 1, sessionId: 1 },
+	partialFilterExpression: {
+		sessionId: { $type: "string" },
+		status: { $in: [...ACTIVE_GROUP_BOOKING_STATUSES] },
+	},
+} as const;
+
+bookingSchema.index(BOOKING_MEMBER_SESSION_INDEX.key, {
+	name: BOOKING_MEMBER_SESSION_INDEX.name,
+	unique: true,
+	partialFilterExpression: BOOKING_MEMBER_SESSION_INDEX.partialFilterExpression,
+});
+
 type BookingDocument = mongoose.InferSchemaType<typeof bookingSchema>;
 
 bookingSchema.plugin(locationStampPlugin, {

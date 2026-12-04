@@ -144,6 +144,11 @@ function mapKindToUserEvent(kind: NotificationKind): UserEvent {
 		[NotificationKind.HabitReminder]: "habit_reminder",
 		[NotificationKind.SystemTest]: "system_test",
 		[NotificationKind.PhoneNumberAmended]: "phone_number_amended",
+		[NotificationKind.SessionLiveNow]: "session_live_now",
+		[NotificationKind.SessionLiveEnded]: "session_live_ended",
+		[NotificationKind.CreditsDeducted]: "credits_deducted",
+		[NotificationKind.CreditsLow]: "credits_low",
+		[NotificationKind.CommunityPostModerated]: "moderation_post_update",
 	};
 	return map[kind];
 }

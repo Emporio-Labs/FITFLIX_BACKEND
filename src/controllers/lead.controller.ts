@@ -21,7 +21,12 @@ import {
 	mapLocationError,
 	resolveLocationId,
 } from "../utils/location.resolver";
-import { branchFilter } from "../utils/branch-scope";
+import {
+	assertWritableBranch,
+	branchFilter,
+	resolveBranchScope,
+} from "../utils/branch-scope";
+import { normalizeRole } from "../middleware/rbac.middleware";
 
 const sendLocationError = (
 	res: Parameters<RequestHandler>[1],
@@ -114,7 +119,19 @@ export const createLead: RequestHandler = async (req, res, next) => {
 	}
 
 	try {
-		const { locationId, ...fields } = leadData;
+		const { locationId: requestedLocationId, ...fields } = leadData;
+		// Staff may only create leads in their own branch (FX-21 / US-QA-01).
+		const writable = await assertWritableBranch(req, requestedLocationId);
+		if (!writable.ok) {
+			res.status(writable.status).json({ message: writable.message, code: "NOT_YOUR_BRANCH" });
+			return;
+		}
+		// A staff lead with no branch named lands in the caller's own branch.
+		const callerRole = normalizeRole((req.user?.role ?? "") as any);
+		const locationId =
+			requestedLocationId === undefined && callerRole !== "admin" && callerRole !== "user"
+				? ((await resolveBranchScope(req)) ?? undefined)
+				: requestedLocationId;
 		const lead = await Lead.create({
 			...fields,
 			// Left out, the location-stamp plugin applies the default branch.
@@ -477,13 +494,15 @@ export const getAllLeads: RequestHandler = async (req, res, next) => {
 	}
 };
 
-export const getLeadStats: RequestHandler = async (_req, res, next) => {
+export const getLeadStats: RequestHandler = async (req, res, next) => {
 	try {
+		// Staff count only their own branch; an admin's picked branch narrows it.
+		const scope = await branchFilter(req);
 		const [byStatus, bySource, signupFunnel] = await Promise.all([
-			Lead.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
-			Lead.aggregate([{ $group: { _id: "$source", count: { $sum: 1 } } }]),
+			Lead.aggregate([{ $match: scope }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+			Lead.aggregate([{ $match: scope }, { $group: { _id: "$source", count: { $sum: 1 } } }]),
 			Lead.aggregate([
-				{ $match: { source: "app-signup", convertedUser: { $ne: null } } },
+				{ $match: { ...scope, source: "app-signup", convertedUser: { $ne: null } } },
 				{
 					$lookup: {
 						from: "users",

@@ -10,6 +10,7 @@ import ChatConversation, {
 	type ChatParticipantKind,
 } from "../../models/ChatConversation";
 import ChatMessage, { CHAT_MESSAGE_MAX_LENGTH } from "../../models/ChatMessage";
+import { buildMealLogCard, MealLogCardError } from "./meal-log-card";
 import {
 	ChatBlock,
 	ChatOverride,
@@ -114,6 +115,7 @@ type MessageLean = {
 		durationSeconds?: number;
 		width?: number;
 		height?: number;
+		fileName?: string;
 	};
 	reactions?: MessageReactionLean[];
 };
@@ -127,6 +129,7 @@ export interface ChatMediaDto {
 	durationSeconds?: number;
 	width?: number;
 	height?: number;
+	fileName?: string;
 }
 
 export interface ChatPeerDto {
@@ -203,6 +206,7 @@ const toMessageDto = (m: MessageLean): ChatMessageDto => ({
 				durationSeconds: m.media.durationSeconds,
 				width: m.media.width,
 				height: m.media.height,
+				fileName: m.media.fileName,
 		  }
 		: undefined,
 	reactions: (m.reactions ?? []).map((r) => ({
@@ -487,6 +491,10 @@ const formatPreview = (body: string, kind?: string): string => {
 			return "Workout completed";
 		case "exercise_share":
 			return "Shared an exercise";
+		case "file":
+			return "Shared a file";
+		case "meal_log":
+			return "Shared a meal log";
 		default:
 			return "Attachment";
 	}
@@ -557,7 +565,8 @@ export const sendMessage = async (
 		!body &&
 		!input.media &&
 		input.kind !== "activity_card" &&
-		input.kind !== "exercise_share"
+		input.kind !== "exercise_share" &&
+		input.kind !== "meal_log"
 	) {
 		throw badRequest("Message cannot be empty");
 	}
@@ -591,6 +600,20 @@ export const sendMessage = async (
 	const decision = await new PolicyContext().canSend(me, other);
 	if (!decision.allowed) throw denied(decision.reason);
 
+	// US-TN-09: a meal-log card is built from the sender's own log.
+	let messagePayload = input.payload;
+	if (input.kind === "meal_log") {
+		try {
+			messagePayload = await buildMealLogCard(me, input.payload);
+		} catch (err) {
+			if (err instanceof MealLogCardError) {
+				const code = err.status === 404 ? "NOT_FOUND" : err.status === 403 ? "FORBIDDEN" : "BAD_REQUEST";
+				throw new ChatError(err.status, code, err.message);
+			}
+			throw err;
+		}
+	}
+
 	let created: MessageLean;
 	try {
 		const doc = await ChatMessage.create({
@@ -610,9 +633,11 @@ export const sendMessage = async (
 							? "video"
 							: input.media.mimeType.startsWith("audio/")
 								? "audio"
-								: "text"
+								: input.media.mimeType === "application/pdf"
+									? "file"
+									: "text"
 					: "text"),
-			payload: input.payload,
+			payload: messagePayload,
 			media: input.media,
 		});
 		created = doc.toObject() as unknown as MessageLean;

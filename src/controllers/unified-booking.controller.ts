@@ -355,6 +355,10 @@ export const rescheduleBookingHandler: RequestHandler = async (req, res, next) =
 			booking,
 		});
 	} catch (error: any) {
+		if (error.name === "SlotConflictError") {
+			res.status(409).json({ message: error.message, code: "SLOT_CONFLICT" });
+			return;
+		}
 		res.status(400).json({ message: error.message || "Failed to reschedule booking" });
 	}
 };
