@@ -304,7 +304,10 @@ async function run() {
 	}
 }
 
-run().catch((err) => {
-	console.error("❌ Test failed:", err);
-	process.exit(1);
-});
+// Exit explicitly: imported services start timers that keep the process alive.
+run()
+	.then(() => process.exit(0))
+	.catch((err) => {
+		console.error("❌ Test failed:", err);
+		process.exit(1);
+	});
