@@ -148,6 +148,7 @@ function mapKindToUserEvent(kind: NotificationKind): UserEvent {
 		[NotificationKind.SessionLiveEnded]: "session_live_ended",
 		[NotificationKind.CreditsDeducted]: "credits_deducted",
 		[NotificationKind.CreditsLow]: "credits_low",
+		[NotificationKind.CommunityPostModerated]: "moderation_post_update",
 	};
 	return map[kind];
 }

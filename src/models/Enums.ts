@@ -270,6 +270,10 @@ export enum NotificationKind {
 	SessionLiveEnded = "session_live_ended",
 	CreditsDeducted = "credits_deducted",
 	CreditsLow = "credits_low",
+	// A member's community post was hidden for review or removed. Not prefixed
+	// "community_": the app routes those to the post, which the author can no
+	// longer open, so this one lands in the inbox instead.
+	CommunityPostModerated = "moderation_post_update",
 }
 
 export enum PhoneChangeMethod {
