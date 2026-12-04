@@ -29,6 +29,7 @@ type UserAuthDoc = {
 	onboardingStatus?: unknown;
 	tokenVersion?: number;
 	homeLocationId?: unknown;
+	memberType?: unknown;
 };
 
 /** Default onboardingStatus block — mirrors the email/password signup flow. */
@@ -56,6 +57,8 @@ const buildAuthResponse = (user: UserAuthDoc) => {
 		tokenVersion: user.tokenVersion ?? 0,
 		// The member's home club, already on the document (US-MB-06).
 		branchIds: branchIdsFromHome(user.homeLocationId),
+		// US-MB-10 (a hint for the app; the booking gate reads the database).
+		memberType: user.memberType === "online" ? "online" : "offline",
 	};
 
 	const jwtConfig = getJwtConfig();
@@ -137,12 +140,12 @@ export const verifyPhone: RequestHandler = async (req, res, next) => {
 		// Prefer the stable Firebase UID; fall back to phone to link pre-existing
 		// accounts created before phone auth existed (or after an admin override).
 		let user = await User.findOne({ firebaseUid }).select(
-			"email onboarded onboardingStatus isActive status homeLocationId +tokenVersion",
+			"email onboarded onboardingStatus isActive status homeLocationId memberType +tokenVersion",
 		);
 
 		if (!user) {
 			user = await User.findOne({ phone: { $regex: new RegExp(last10 + "$") } }).select(
-				"email onboarded onboardingStatus firebaseUid isActive status homeLocationId +tokenVersion",
+				"email onboarded onboardingStatus firebaseUid isActive status homeLocationId memberType +tokenVersion",
 			);
 
 			// Backfill firebaseUid on a legacy account or post-override account matched by phone.
@@ -230,7 +233,7 @@ export const registerPhone: RequestHandler = async (req, res, next) => {
 		// instead of creating a duplicate.
 		const existing = await User.findOne({
 			$or: [{ firebaseUid }, { phone: { $regex: new RegExp(last10 + "$") } }],
-		}).select("email onboarded onboardingStatus homeLocationId");
+		}).select("email onboarded onboardingStatus homeLocationId memberType");
 
 		if (existing) {
 			const auth = buildAuthResponse(existing);
@@ -269,7 +272,7 @@ export const registerPhone: RequestHandler = async (req, res, next) => {
 			if ((error as { code?: number }).code === 11000) {
 				const raced = await User.findOne({
 					$or: [{ firebaseUid }, { phone: { $regex: new RegExp(last10 + "$") } }],
-				}).select("email onboarded onboardingStatus homeLocationId");
+				}).select("email onboarded onboardingStatus homeLocationId memberType");
 				if (raced) {
 					const auth = buildAuthResponse(raced);
 					if (auth) {

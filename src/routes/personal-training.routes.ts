@@ -19,6 +19,7 @@ import {
 } from "../controllers/unified-booking.controller";
 import { authenticateToken } from "../middleware/jwt-auth.middleware";
 import { authorize } from "../middleware/rbac.middleware";
+import { isInPersonPtBooking, requireInGymMember } from "../utils/member-type";
 
 const router = express.Router();
 
@@ -37,7 +38,13 @@ router.put(
 
 // ── Member Personal Training Operations ──
 router.get("/my-package", authenticateToken, getMyPtPackage);
-router.post("/bookings", authenticateToken, bookPersonalTraining);
+// US-MB-10: in-person PT is for in-gym members only.
+router.post(
+	"/bookings",
+	authenticateToken,
+	requireInGymMember(isInPersonPtBooking),
+	bookPersonalTraining,
+);
 router.get("/my-bookings", authenticateToken, getMyBookings);
 router.get("/bookings/:id", authenticateToken, getBookingById);
 router.post("/bookings/:id/cancel", authenticateToken, cancelBookingHandler);

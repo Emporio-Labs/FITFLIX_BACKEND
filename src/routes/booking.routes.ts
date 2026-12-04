@@ -16,20 +16,25 @@ import {
 } from "../controllers/booking.controller";
 import { authenticateToken } from "../middleware/jwt-auth.middleware";
 import { authorize } from "../middleware/rbac.middleware";
+import { isInGymBooking, requireInGymMember } from "../utils/member-type";
+
+// US-MB-10: online members can't book gym slots, in-branch services or
+// in-person classes (online / live classes stay open).
+const inGymOnly = requireInGymMember(isInGymBooking);
 
 const bookingRouter = Router();
 
 bookingRouter.use(authenticateToken);
 
 // FX-12 Class Waitlist Routes (must be registered before /:id)
-bookingRouter.post("/waitlist", authorize(["admin", "user"]), joinWaitlistHandler);
-bookingRouter.post("/waitlist/join", authorize(["admin", "user"]), joinWaitlistHandler);
+bookingRouter.post("/waitlist", authorize(["admin", "user"]), inGymOnly, joinWaitlistHandler);
+bookingRouter.post("/waitlist/join", authorize(["admin", "user"]), inGymOnly, joinWaitlistHandler);
 bookingRouter.get("/waitlist/me", authorize(["admin", "user"]), getMyWaitlistHandler);
 bookingRouter.get("/waitlist/admin", authorize(["admin"]), getAdminWaitlistHandler);
 bookingRouter.get("/waitlist", authorize(["admin"]), getAdminWaitlistHandler);
 bookingRouter.delete("/waitlist/:sessionId", authorize(["admin", "user"]), leaveWaitlistHandler);
 
-bookingRouter.post("/", authorize(["admin", "user"]), createBooking);
+bookingRouter.post("/", authorize(["admin", "user"]), inGymOnly, createBooking);
 bookingRouter.get("/", authorize(["admin"]), getAllBookings);
 bookingRouter.get("/me", authorize(["user"]), getMyBookings);
 bookingRouter.get("/:id", authorize(["admin", "user"]), getBookingById);

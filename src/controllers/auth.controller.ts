@@ -23,7 +23,7 @@ import {
 } from "../utils/password";
 import type { AppUserRole } from "../types/auth";
 import { isEmailInUseAcrossSystem } from "../utils/email-uniqueness";
-import { resolveTokenBranchIds } from "../utils/token-branches";
+import { resolveTokenBranchIds, resolveTokenMemberType } from "../utils/token-branches";
 import {
 	loginBodySchema,
 	refreshTokenBodySchema,
@@ -311,6 +311,7 @@ export const login: RequestHandler = async (req, res, next) => {
 		const tokenAccount = {
 			...matchedAccount,
 			branchIds: await resolveTokenBranchIds(matchedAccount),
+			memberType: await resolveTokenMemberType(matchedAccount),
 		};
 
 		// Admins get a short-lived, scoped session; everyone else keeps the long
@@ -405,6 +406,7 @@ export const refreshAccessToken: RequestHandler = async (req, res, next) => {
 		const isAdmin = user.role === "admin";
 		// Re-read the branch so a member who changed home club gets the new one.
 		user.branchIds = await resolveTokenBranchIds(user);
+		user.memberType = await resolveTokenMemberType(user);
 		const accessToken = isAdmin
 			? signAdminToken(user, jwtConfig)
 			: signAuthToken(user, jwtConfig);

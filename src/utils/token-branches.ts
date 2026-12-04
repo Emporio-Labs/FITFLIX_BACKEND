@@ -39,6 +39,25 @@ export async function resolveTokenBranchIds(
 	}
 }
 
+/**
+ * The member type for a login token's `mt` claim (US-MB-10). Members only;
+ * staff get nothing. A hint for clients, like `br`.
+ */
+export async function resolveTokenMemberType(
+	user: Pick<AuthenticatedUser, "id" | "role">,
+): Promise<"offline" | "online" | undefined> {
+	try {
+		if (user.role !== "user" || !mongoose.Types.ObjectId.isValid(user.id)) return undefined;
+		const u = await User.findById(user.id)
+			.select("memberType")
+			.lean<{ memberType?: unknown } | null>();
+		return u?.memberType === "online" ? "online" : "offline";
+	} catch (err) {
+		console.error("[token-branches] member type lookup failed", err);
+		return undefined;
+	}
+}
+
 /** Branch ids from a user document already in hand (no extra query). */
 export const branchIdsFromHome = (homeLocationId: unknown): string[] =>
 	homeLocationId ? [String(homeLocationId)] : [];

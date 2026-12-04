@@ -112,6 +112,7 @@ export const signAuthToken = (
 			? { tv: user.tokenVersion }
 			: {}),
 		...branchClaim(user),
+		...(user.memberType ? { mt: user.memberType } : {}),
 	};
 
 	return jwt.sign(payload, config.secret, buildSignOptions(config));
@@ -246,11 +247,12 @@ export const verifyAuthToken = (
 		return null;
 	}
 
-	const { sub, email, role, tv, br } = payload as JwtPayload & {
+	const { sub, email, role, tv, br, mt } = payload as JwtPayload & {
 		email?: unknown;
 		role?: unknown;
 		tv?: unknown;
 		br?: unknown;
+		mt?: unknown;
 	};
 
 	if (typeof sub !== "string" || typeof email !== "string") {
@@ -267,6 +269,7 @@ export const verifyAuthToken = (
 		role,
 		tokenVersion: typeof tv === "number" && Number.isFinite(tv) ? tv : 0,
 		branchIds: parseBranchClaim(br),
+		...(mt === "online" || mt === "offline" ? { memberType: mt } : {}),
 	};
 };
 

@@ -25,4 +25,9 @@ export type AuthenticatedUser = {
 	 * only: server-side branch scoping never trusts it (see utils/token-branches.ts).
 	 */
 	branchIds?: string[];
+	/**
+	 * Members only: "online" or "offline" (US-MB-10), from the token's `mt`
+	 * claim. A hint for clients; the booking gate reads the database.
+	 */
+	memberType?: "offline" | "online";
 };
