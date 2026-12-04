@@ -131,3 +131,30 @@ process. It listens on an ephemeral port, so it can run next to other suites.
 - `tests/cross-branch-isolation.test.ts`: the suite
 - `package.json`: the `test:cross-branch` script
 - `docs/qa/FX-21-cross-branch-isolation.md`: this page
+
+---
+
+## Update 2026-12-04 (release-final): all 29 findings closed
+
+The suite now runs as the release gate: `ISOLATION_STRICT=1 TEST_MONGODB_URL=... bun run test:cross-branch`
+→ **164 checks passed, 0 failed, 0 leak findings.**
+
+| Finding | Fix |
+|---|---|
+| `/users/:id`, `/onboarding-profile`, `/bca-metrics`, `/phone-history`, `/reports/:reportId/url` | `branchGuard(User, "homeLocationId")` on the route (`src/middleware/branch-guard.middleware.ts`): staff of another branch get 404 |
+| `/memberships/:id` (+ pause/resume), `/invoices/:id` (+ `/pdf`, `/status`), `/leads/:id` (+ patch, delete, convert, `/activities`), `/slots/:id`, `/trainers/:id` | same guard on the record's `locationId` |
+| `/leads/stats` | `$match` on `branchFilter(req)` |
+| `/leads/analytics?locationId=` | `branchFilter(req)` instead of the raw query (staff: own branch; admin: picked branch) |
+| `/gym-visits/analytics` | `branchFilter(req)` in the match |
+| `/api/v1/alerts` | staff branch from `resolveBranchScope` (was `req.user.locationId`, never set) |
+| `POST /leads { locationId }` | `assertWritableBranch`: 403 `NOT_YOUR_BRANCH` for staff naming another branch; a staff lead with no branch lands in the caller's branch |
+| `/api/v1/classes`, `/api/v1/classes/:id` (staff) | staff see online classes plus their own branch's in-person ones (the member rule) |
+| `/slots` (member) | a member who names no club sees their home club's slots plus company-wide ones |
+| Realtime branch rooms | `allowedBranchRoom`: staff sockets join only their own `branch:<id>` room (admins any); refused joins get `branch:join_refused` |
+| Admin with a branch picked opening another branch's record | **by design** (people lookup, a member buying at another club). Now a hard check that it still works, not a leak. |
+
+Rules (`canAccessBranchRecord`): admins and members pass (member handlers keep their ownership checks),
+other staff only their own branch, records with no branch yet stay reachable (pre-backfill data).
+Answers are 404, not 403, so a guessed id doesn't confirm a record exists elsewhere.
+
+Unit tests for the helpers and the guard: `bun run test:branch-guard` (23 checks).

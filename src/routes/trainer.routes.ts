@@ -19,6 +19,8 @@ import { authorize } from "../middleware/rbac.middleware";
 import { uploadMiddleware, uploadRateLimiter } from "../middleware/upload.middleware";
 import { subjectIsMember } from "../middleware/workoutSubject.middleware";
 import { buildWorkoutRouter } from "./workout.routes";
+import { branchGuard } from "../middleware/branch-guard.middleware";
+import Trainer from "../models/Trainer";
 
 const uploadImageMulter: RequestHandler = (req, res, next) => {
 	uploadMiddleware.single("image")(req, res, (err: unknown) => {
@@ -84,7 +86,12 @@ trainerRouter.use(
 	buildWorkoutRouter(["trainer", "admin"], subjectIsMember),
 );
 
-trainerRouter.get("/:id", authorize(["admin", "trainer", "doctor"]), getTrainerById);
+trainerRouter.get(
+	"/:id",
+	authorize(["admin", "trainer", "doctor"]),
+	branchGuard(Trainer, "locationId"),
+	getTrainerById,
+);
 trainerRouter.patch(
 	"/:id",
 	authorize(["admin", "trainer"]),

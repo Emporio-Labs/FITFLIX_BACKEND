@@ -72,6 +72,7 @@
 		"test:location-stamp": "bun run tests/location-stamp.test.ts",
 		"test:branch-scope": "bun run tests/branch-scope.test.ts",
 		"test:cross-branch": "bun run tests/cross-branch-isolation.test.ts",
+		"test:branch-guard": "bun run tests/branch-guard.test.ts",
 		"test:chat-access": "bun run tests/chat-access-control.test.ts",
 		"test:concurrent-booking": "bun run tests/load/concurrent-booking.test.ts",
 		"seed:loadtest": "bun run scripts/seed-loadtest.ts",

@@ -18,6 +18,12 @@ import {
 	resolveLocationId,
 } from "../utils/location.resolver";
 import { resolveBranchScope } from "../utils/branch-scope";
+import { normalizeRole } from "../middleware/rbac.middleware";
+
+const isAdminOrMember = (role: unknown): boolean => {
+	const r = normalizeRole(String(role ?? "") as any);
+	return r === "admin" || r === "user";
+};
 import {
 	isBroadcastClass,
 	isClassVisibleToMember,
@@ -465,6 +471,11 @@ export const getActiveClassesForMembers: RequestHandler = async (
 				await getMemberHomeLocationId(req.user.id),
 			);
 			if (visibility) query.$or = visibility;
+		} else if (req.user && !isAdminOrMember(req.user.role)) {
+			// Staff other than admins see online classes plus their own branch's
+			// in-person ones (FX-21), the same rule as a member of that branch.
+			const visibility = memberClassVisibilityOr(await resolveBranchScope(req));
+			if (visibility) query.$or = visibility;
 		}
 		const classes = await Class.find(query).sort({
 			createdAt: -1,
@@ -516,6 +527,14 @@ export const getClassById: RequestHandler = async (req, res, next) => {
 					"Class not found. If this is a session id, use GET /api/v1/classes/schedule/:id.",
 			});
 			return;
+		}
+		// Staff other than admins: another branch's in-person class is a 404 (FX-21).
+		if (req.user && !isAdminOrMember(requesterRole)) {
+			const staffBranch = await resolveBranchScope(req);
+			if (staffBranch && !isClassVisibleToMember(classDetail as any, staffBranch)) {
+				res.status(404).json({ message: "Class not found." });
+				return;
+			}
 		}
 
 		res.status(200).json({ class: classDetail });

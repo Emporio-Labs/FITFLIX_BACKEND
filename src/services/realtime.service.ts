@@ -1,6 +1,7 @@
 import type { Server as HttpServer } from "node:http";
 import { type Socket, Server as SocketIOServer } from "socket.io";
 import { getJwtConfig, verifyAuthToken } from "../utils/jwt";
+import { allowedBranchRoom } from "../utils/branch-scope";
 import {
 	clearWebPushForOperationalAlert,
 	sendWebPushForOperationalAlert,
@@ -117,14 +118,24 @@ export function initSocketIO(httpServer: HttpServer): SocketIOServer {
 		].includes(user.role);
 		const branchId =
 			socket.handshake.auth?.branchId || socket.handshake.query?.branchId;
-		if (isStaffRole && typeof branchId === "string" && branchId.trim()) {
-			void socket.join(`branch:${branchId.trim()}`);
-		}
+		// Staff other than admins may only join their own branch's room (FX-21),
+		// so a trainer at one branch can't listen to another branch's alerts.
+		const joinBranch = async (requested: unknown) => {
+			if (!isStaffRole) return;
+			try {
+				const room = await allowedBranchRoom(user, requested);
+				if (room) await socket.join(`branch:${room}`);
+				else if (typeof requested === "string" && requested.trim()) {
+					socket.emit("branch:join_refused", { branchId: requested.trim() });
+				}
+			} catch {
+				// a lookup failure just means no branch room
+			}
+		};
+		void joinBranch(branchId);
 
 		socket.on("join_branch", (bId: string) => {
-			if (isStaffRole && typeof bId === "string" && bId.trim()) {
-				void socket.join(`branch:${bId.trim()}`);
-			}
+			void joinBranch(bId);
 		});
 
 		socket.on("leave_branch", (bId: string) => {

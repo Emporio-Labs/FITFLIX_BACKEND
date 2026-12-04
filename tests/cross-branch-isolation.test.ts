@@ -368,21 +368,21 @@ async function main() {
 						(await db.collection("users").countDocuments({ homeLocationId: mine.id })),
 				`/dashboard/metrics counts only ${mine.key}`,
 			);
-			// Admins are global by design; the picker narrows lists only.
-			for (const [path, label] of [
+			// Admins are global by design: the picker narrows lists only, and the
+			// desk must still open a member of another branch (people lookup, a
+			// member buying at another club). So an admin opening another branch's
+			// record by id is the intended behaviour, checked as such.
+			for (const [path] of [
 				[`/bookings/${other.booking}`, "bookings"],
 				[`/memberships/${other.membership}`, "memberships"],
 				[`/invoices/${other.invoice}`, "invoices"],
 				[`/users/${other.member}`, "users"],
 			] as const) {
 				const r = await get(path, adminToken, { "X-Location-Id": String(mine.id) });
-				probe(r.status !== 200, {
-					module: label,
-					endpoint: `GET ${path.replace(String(other.id), ":id").replace(/[a-f0-9]{24}$/, ":id")}`,
-					caller: `admin picking ${mine.key}`,
-					severity: "low",
-					what: `opens ${other.key}'s record; the branch picker only narrows lists (admins are global by design)`,
-				});
+				scoped(
+					r.status === 200,
+					`admin picking ${mine.key} still opens ${path.replace(/[a-f0-9]{24}$/, ":id")} of ${other.key} (admins are global by design)`,
+				);
 			}
 		}
 
@@ -457,10 +457,28 @@ async function main() {
 			});
 			// The funnel body has no ids: a leak shows as the other branch's
 			// numbers, so compare with what an admin gets for each branch.
+			// Both branches hold one lead each, so their funnels look alike. Add a
+			// second lead to the other branch for these three calls so a leak shows.
+			const extra = await db.collection("leads").insertOne({
+				leadName: `Analytics extra ${other.key}`,
+				phone: `9600000${mine.key === "A" ? 101 : 202}`,
+				status: "new",
+				source: "walk-in",
+				locationId: other.id,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			});
 			const forgedAnalytics = await get(`/leads/analytics?locationId=${other.id}`, fd);
 			const theirAnalytics = await get(`/leads/analytics?locationId=${other.id}`, adminToken);
 			const ownAnalytics = await get(`/leads/analytics?locationId=${mine.id}`, adminToken);
-			const sameAs = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+			await db.collection("leads").deleteOne({ _id: extra.insertedId });
+			// `range.to` defaults to "now", so leave it out of the comparison.
+			const strip = (x: unknown) => {
+				const { range: _range, ...rest } = (x ?? {}) as Record<string, unknown>;
+				return rest;
+			};
+			const sameAs = (x: unknown, y: unknown) =>
+				JSON.stringify(strip(x)) === JSON.stringify(strip(y));
 			probe(
 				forgedAnalytics.status === 403 ||
 					(sameAs(forgedAnalytics.body, ownAnalytics.body) &&
