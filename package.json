@@ -73,6 +73,8 @@
 		"migrate:passwords": "bun run scripts/migrate-passwords.ts",
 		"migrate:plan-actor-refs": "bun run scripts/migrate-plan-actor-refs.ts",
 		"check:missing-branch": "bun run scripts/check-missing-branch.ts",
+		"check:booking-indexes": "bun run scripts/check-booking-indexes.ts",
+		"test:double-booking": "bun run tests/double-booking-guards.test.ts",
 		"backfill:branches": "bun run scripts/backfill-branches.ts",
 		"test:branch-backfill": "bun run tests/branch-backfill.test.ts",
 		"test:new-sale": "bun run tests/new-sale.test.ts",

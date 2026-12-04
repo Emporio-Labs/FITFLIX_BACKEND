@@ -218,16 +218,33 @@ const unifiedBookingSchema = new mongoose.Schema(
 );
 
 // ── Unique Index Constraint for 1-on-1 Sessions (Prevents Double-Booking) ──
-unifiedBookingSchema.index(
-	{ expertId: 1, bookingDate: 1, startTime: 1 },
-	{
-		unique: true,
-		partialFilterExpression: {
-			status: { $in: [UnifiedBookingStatus.PENDING, UnifiedBookingStatus.CONFIRMED] },
-			expertId: { $exists: true, $ne: null },
-		},
+//
+// One active booking per expert per start time. This is what actually stops
+// two concurrent requests from both taking an expert's slot: the availability
+// read before the write can't, because both requests read "free" at once.
+//
+// `expertId: { $type: "objectId" }`, not `{ $exists: true, $ne: null }`:
+// MongoDB rejects `$ne` (it becomes `$not`) in a partial index, so the earlier
+// definition was never built and the guard did not exist in production.
+// `$type` also leaves out unassigned requests (expertId null), which queue
+// for the desk and may share a time.
+//
+// Exported so scripts/check-booking-indexes.ts can verify it after a deploy:
+// autoIndex builds it at startup but stays silent if the build fails.
+export const UNIFIED_BOOKING_EXPERT_SLOT_INDEX = {
+	name: "uniq_active_expert_slot",
+	key: { expertId: 1, bookingDate: 1, startTime: 1 },
+	partialFilterExpression: {
+		status: { $in: [UnifiedBookingStatus.PENDING, UnifiedBookingStatus.CONFIRMED] },
+		expertId: { $type: "objectId" },
 	},
-);
+} as const;
+
+unifiedBookingSchema.index(UNIFIED_BOOKING_EXPERT_SLOT_INDEX.key, {
+	name: UNIFIED_BOOKING_EXPERT_SLOT_INDEX.name,
+	unique: true,
+	partialFilterExpression: UNIFIED_BOOKING_EXPERT_SLOT_INDEX.partialFilterExpression,
+});
 
 unifiedBookingSchema.index({ userId: 1, status: 1 });
 // Per-branch schedule views and revenue attribution.

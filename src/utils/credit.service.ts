@@ -391,6 +391,50 @@ export const refundCreditsBySource = async (
 	};
 };
 
+/**
+ * Puts back exactly what one consumeCredits call took: the allocations it
+ * returned, membership by membership, with a Refund row for each.
+ *
+ * Use this to roll back a single request. refundCreditsBySource refunds
+ * everything still outstanding for a source, so when two requests share a
+ * source (the same member double-tapping Book on one class session), the
+ * loser's rollback would also hand back the winner's credit.
+ */
+export const refundCreditAllocations = async (input: {
+	userId: string;
+	allocations: Array<{ membershipId: string; amount: number }>;
+	sourceType: CreditTransactionSource;
+	sourceId?: string;
+	reason?: string;
+}) => {
+	const userObjectId = toObjectId(
+		input.userId,
+		"INVALID_ARGUMENT",
+		"Invalid user id",
+	);
+	const sourceId = toOptionalObjectId(input.sourceId);
+	const allocations = input.allocations.filter((a) => a.amount > 0);
+	if (allocations.length === 0) return { refunded: 0 };
+
+	for (const allocation of allocations) {
+		await Membership.findByIdAndUpdate(allocation.membershipId, {
+			$inc: { creditsRemaining: allocation.amount },
+		});
+	}
+	await CreditTransaction.insertMany(
+		allocations.map((allocation) => ({
+			user: userObjectId,
+			membership: new mongoose.Types.ObjectId(allocation.membershipId),
+			amount: allocation.amount,
+			type: CreditTransactionType.Refund,
+			sourceType: input.sourceType,
+			...(sourceId ? { sourceId } : {}),
+			...(input.reason ? { reason: input.reason } : {}),
+		})),
+	);
+	return { refunded: allocations.reduce((sum, a) => sum + a.amount, 0) };
+};
+
 export const addCreditsToMembership = async (
 	input: {
 		userId: string;
