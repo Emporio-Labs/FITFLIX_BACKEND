@@ -19,6 +19,7 @@ import {
 import { getBlockedUserIds } from "./block.service";
 import { type FeedCursor, encodeCursor } from "./cursor";
 import { likedTargetIds } from "./like.service";
+import { holdPostIfSensitive } from "./sensitive-content.service";
 
 /** Thrown when a post disappears mid-transaction. */
 export class PostNotFoundError extends Error {
@@ -696,6 +697,10 @@ export async function createPost(
 		return post;
 	});
 
+	// Hold it for review if it contains a listed term (US-A-09). Awaited so
+	// the response the author gets already reflects the hold.
+	await holdPostIfSensitive(String(created._id));
+
 	return loadPostResponse(String(created._id), {}, actingUserId);
 }
 
@@ -899,6 +904,9 @@ export async function editPost(
 
 		return doc;
 	});
+
+	// An edit can add a listed term to a published post; re-check it.
+	await holdPostIfSensitive(String(updated._id));
 
 	return loadPostResponse(String(updated._id), {}, actingUserId);
 }
