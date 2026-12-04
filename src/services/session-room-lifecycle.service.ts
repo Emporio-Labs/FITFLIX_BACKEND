@@ -15,7 +15,7 @@ import {
 } from "../models/Enums";
 import { autoResolveOperationalAlerts } from "../controllers/operational-alert.controller";
 import { getEffectiveAlertRule } from "../utils/default-alert-rules";
-import { resolveLocationId, resolveTimeZone } from "../utils/location.resolver";
+import { resolveAlertBranchId, resolveTimeZone } from "../utils/location.resolver";
 import {
 	BUSINESS_TIMEZONE,
 	buildRoomTimeline,
@@ -328,7 +328,7 @@ export async function triggerSessionRoomFailedAlert(
 			.select("name locationId")
 			.lean();
 		const className = classDoc?.name || "Live Session";
-		const branchId = classDoc?.locationId || (await resolveLocationId());
+		const branchId = await resolveAlertBranchId(classDoc?.locationId);
 		const rule = await getEffectiveAlertRule(AlertType.SessionRoomFailed);
 
 		const errorMessage =
@@ -515,8 +515,7 @@ export async function checkTrainerNoShowSessions(
 				const waitingMembersCount =
 					waitingCount > 0 ? waitingCount : (session.currentBookings || 0);
 
-				const branchId =
-					classDoc?.locationId || (await resolveLocationId());
+				const branchId = await resolveAlertBranchId(classDoc?.locationId);
 
 				const alert = await OperationalAlert.create({
 					type: AlertType.SessionStartingNoHost,
@@ -595,7 +594,7 @@ export async function checkTrainerNoShowSessions(
 				"Assigned Expert";
 
 			const sessionTitle = `${booking.serviceSubtype || "1-on-1"} Session`;
-			const branchId = booking.locationId || (await resolveLocationId());
+			const branchId = await resolveAlertBranchId(booking.locationId);
 
 			const isInPerson = booking.appointmentMode === AppointmentMode.IN_PERSON;
 			const modeLabel = isInPerson ? "In-person" : "Online";

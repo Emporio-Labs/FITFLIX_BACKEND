@@ -10,6 +10,7 @@ import {
 // documents (this catalog, live workout sessions, plan/assignment day details)
 // and they must share one presigned-URL cache.
 import { withSignedImages } from "../utils/exercise-images";
+import { escapeRegex } from "../utils/regex";
 import {
 	isStaffAuthored,
 	visibleExerciseClauses,
@@ -84,8 +85,9 @@ export const listExercises: RequestHandler = async (req, res, next) => {
 		if (exerciseType === "cardio") filter.exerciseType = "cardio";
 		else if (exerciseType === "strength")
 			filter.exerciseType = { $ne: "cardio" };
-		if (equipment) filter.equipment = { $regex: equipment, $options: "i" };
-		if (search) filter.name = { $regex: search, $options: "i" };
+		if (equipment)
+			filter.equipment = { $regex: escapeRegex(equipment), $options: "i" };
+		if (search) filter.name = { $regex: escapeRegex(search), $options: "i" };
 
 		const [rows, total] = await Promise.all([
 			Exercise.find(filter)

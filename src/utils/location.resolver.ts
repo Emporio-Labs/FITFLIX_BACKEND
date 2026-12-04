@@ -102,6 +102,41 @@ export const resolveLocationId = async (
 };
 
 /**
+ * The branch an automatic alert belongs to.
+ *
+ * Alerts require a branch, and the jobs that raise them (no-show checks, room
+ * failures, expert availability) must not stop because the class or booking
+ * behind the alert predates branches. Unlike resolveLocationId this never
+ * throws on ambiguity:
+ *
+ * - the first valid candidate id (the record's own branch) wins
+ * - otherwise the only active branch
+ * - otherwise the oldest active branch: the original club, where every record
+ *   from before branches existed was created
+ */
+export const resolveAlertBranchId = async (
+	...candidates: Array<string | mongoose.Types.ObjectId | null | undefined>
+): Promise<mongoose.Types.ObjectId> => {
+	for (const candidate of candidates) {
+		if (candidate && mongoose.Types.ObjectId.isValid(String(candidate))) {
+			return new mongoose.Types.ObjectId(String(candidate));
+		}
+	}
+
+	const oldestActive = await Location.findOne({ isActive: true })
+		.sort({ createdAt: 1, _id: 1 })
+		.select("_id")
+		.lean();
+	if (!oldestActive) {
+		throw new LocationError(
+			"LOCATION_NOT_FOUND",
+			"No active location is configured. Seed at least one branch.",
+		);
+	}
+	return oldestActive._id as mongoose.Types.ObjectId;
+};
+
+/**
  * Read-side counterpart. Returns a Mongo filter fragment that scopes a query to
  * a branch, or `{}` when no scoping is requested. Unlike resolveLocationId this
  * never throws on ambiguity: an admin listing across all branches is valid.
