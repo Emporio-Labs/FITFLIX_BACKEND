@@ -6,6 +6,7 @@ import {
 	MembershipStatus,
 } from "../models/Enums";
 import Membership from "../models/Membership";
+import { notifyCreditsDeducted } from "../services/member-push-events.service";
 import { buildActiveMembershipFilter } from "./membership-status.util";
 
 type ActorRole =
@@ -277,6 +278,16 @@ export const consumeCredits = async (
 		);
 		throw error;
 	}
+
+	// The balance used for the availability check above, minus what was just
+	// taken. Concurrent bookings by the same member can make it slightly stale;
+	// it is only shown in a notification, never written anywhere.
+	void notifyCreditsDeducted({
+		userId: input.userId,
+		amount: input.amount,
+		balanceBefore: availableCredits,
+		balanceAfter: Math.max(0, availableCredits - input.amount),
+	});
 
 	return {
 		consumed: input.amount,

@@ -12,6 +12,7 @@ import {
 } from "../utils/credit.service";
 import { evaluateBookingRules, parseInTimezone } from "./booking-rules-engine.service";
 import { allocateSeatAtomic, releaseSeatAtomic } from "./capacity-engine.service";
+import { notifyGroupClassBooked } from "./member-push-events.service";
 
 import { syncSessionsForClass } from "../controllers/class.controller";
 import { isClassVisibleToMember } from "../utils/class-visibility";
@@ -304,6 +305,14 @@ export async function registerGroupClassBooking(params: {
 				},
 			},
 		).catch(() => null);
+
+		void notifyGroupClassBooked({
+			userId: params.userId,
+			sessionId: resolvedSessionId,
+			classId: resolvedClassId,
+			sessionDate: session.sessionDate,
+			startTime: session.startTime,
+		});
 
 		return {
 			success: true,

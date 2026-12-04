@@ -264,6 +264,12 @@ export enum NotificationKind {
 	HabitReminder = "habit_reminder",
 	SystemTest = "system_test",
 	PhoneNumberAmended = "phone_number_amended",
+	// Phase 2 member push events. `session_live_now` is already routed by the
+	// member app (FX-10); the others land in the in-app inbox.
+	SessionLiveNow = "session_live_now",
+	SessionLiveEnded = "session_live_ended",
+	CreditsDeducted = "credits_deducted",
+	CreditsLow = "credits_low",
 }
 
 export enum PhoneChangeMethod {

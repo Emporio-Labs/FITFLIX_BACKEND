@@ -9,6 +9,7 @@ import {
 	type SessionAccessDenied,
 } from "../services/session-access.service";
 import { finalizeSession } from "../services/session-finalize.service";
+import { notifyLiveStreamStarted } from "../services/member-push-events.service";
 import {
 	videoTokenParamsSchema,
 	sendRoomMessageBodySchema,
@@ -459,11 +460,18 @@ export const reportHostPresence: RequestHandler = async (req, res, next) => {
 		}
 
 		const now = new Date();
-		if (!access.session.hostLiveAt) {
+		// hostLiveAt is write-once, so this is true exactly once per session:
+		// the moment to announce a live broadcast.
+		const justWentLive = !access.session.hostLiveAt;
+		if (justWentLive) {
 			access.session.hostLiveAt = now;
 		}
 		access.session.hostLastSeenAt = now;
 		await access.session.save();
+
+		if (justWentLive && access.klass?.sessionType === "live_stream") {
+			void notifyLiveStreamStarted(access.session);
+		}
 
 		void autoResolveOperationalAlerts(
 			"session",
@@ -474,7 +482,9 @@ export const reportHostPresence: RequestHandler = async (req, res, next) => {
 		// FX-23.1: Record livestream from the moment host goes live
 		void startRoomRecording(access.session, access.klass);
 
-		res.status(200).json({ hostLiveAt: access.session.hostLiveAt.toISOString() });
+		res.status(200).json({
+			hostLiveAt: (access.session.hostLiveAt ?? now).toISOString(),
+		});
 	} catch (error) {
 		console.error("Zego host-presence error:", error);
 		next(error);

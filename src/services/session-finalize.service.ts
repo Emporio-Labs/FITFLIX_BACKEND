@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import Booking from "../models/Bookings";
 import ScheduledSession from "../models/ScheduledSession";
 import { nonCancelledBookingStatusFilter, resolveSessionRoomId } from "../utils/zego-room";
+import { notifyLiveStreamEnded } from "./member-push-events.service";
 import { forceDisconnectRoom } from "./zego-server-api.service";
 import { stopRoomRecording } from "./zego-recording.service";
 
@@ -36,7 +37,8 @@ export async function finalizeSession(
 	// Idempotent: a session already COMPLETED (e.g. the host ended it a moment
 	// before the sweep claimed it) is left as-is rather than overwriting who
 	// ended it or when.
-	if (session.status !== "COMPLETED") {
+	const justCompleted = session.status !== "COMPLETED";
+	if (justCompleted) {
 		session.status = "COMPLETED";
 		session.endedAt = opts.endedAt ?? new Date();
 		session.endedBy =
@@ -84,6 +86,13 @@ export async function finalizeSession(
 
 	// FX-23.1 & FX-23.2: Stop cloud recording and mark READY for member replay
 	void stopRoomRecording(session, opts.endedAt ?? new Date());
+
+	// Tell the members who watched a live broadcast that it has ended. Only on
+	// the call that actually closed the session, so a retried "End" or the
+	// expiry sweep finding it already closed doesn't send it twice.
+	if (justCompleted) {
+		void notifyLiveStreamEnded(session);
+	}
 
 	return { attendanceMarked: attendanceResult.modifiedCount, kicked, kickErrors };
 }
