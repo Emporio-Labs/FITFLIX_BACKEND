@@ -46,6 +46,19 @@ const postSchema = new mongoose.Schema(
 		},
 		// Soft delete only — posts are NEVER hard deleted.
 		deletedAt: { type: Date, default: null },
+		// Set while a post is held for review by sensitive-content detection
+		// (status is then `archived`). Cleared when an admin releases it.
+		moderationHold: {
+			type: new mongoose.Schema(
+				{
+					heldAt: { type: Date, required: true },
+					terms: { type: [String], default: [] },
+					source: { type: String, default: "auto_keyword" },
+				},
+				{ _id: false },
+			),
+			default: null,
+		},
 		// Denormalized counters (maintained by the app, not authoritative).
 		likeCount: { type: Number, default: 0, min: 0 },
 		commentCount: { type: Number, default: 0, min: 0 },

@@ -36,7 +36,8 @@ export type UserEvent =
 	| "session_live_now"
 	| "session_live_ended"
 	| "credits_deducted"
-	| "credits_low";
+	| "credits_low"
+	| "moderation_post_update";
 
 export type NutritionistEvent =
 	| "new_user_assigned"

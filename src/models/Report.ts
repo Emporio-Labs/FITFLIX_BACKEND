@@ -4,10 +4,19 @@ import { ReportStatus, ReportTargetType } from "./Enums";
 
 const reportSchema = new mongoose.Schema(
 	{
+		// Null for an automatic report (source "auto"), which has no reporter.
 		reporterId: {
 			type: mongoose.Schema.Types.ObjectId,
 			ref: "User",
-			required: true,
+			default: null,
+			required: function (this: { source?: string }) {
+				return this.source !== "auto";
+			},
+		},
+		source: {
+			type: String,
+			enum: ["member", "auto"],
+			default: "member",
 		},
 		targetType: {
 			type: String,
