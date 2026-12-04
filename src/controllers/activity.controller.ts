@@ -2,6 +2,7 @@ import type { RequestHandler } from "express";
 import mongoose from "mongoose";
 import BehaviourEvent from "../models/BehaviourEvent";
 import User from "../models/User";
+import { capturePosthogEvents } from "../services/posthog.service";
 import {
 	mayRecordBehaviour,
 	MINOR_AGE_THRESHOLD,
@@ -104,6 +105,22 @@ export const recordActivity: RequestHandler = async (req, res, next) => {
 		// Unordered: one malformed row should not discard the rest of a batch
 		// the user can never resend.
 		await BehaviourEvent.insertMany(docs, { ordered: false });
+
+		// B-03: the same consented, redacted events go to PostHog for funnels
+		// and dashboards. Queued and sent in the background; never blocks here.
+		capturePosthogEvents(
+			docs.map((d) => ({
+				event: d.event,
+				distinctId: String(userId),
+				timestamp: d.occurredAt,
+				properties: {
+					...d.params,
+					...(d.sessionId ? { session_id: d.sessionId } : {}),
+					...(d.homeLocationId ? { branch_id: String(d.homeLocationId) } : {}),
+					source: "member_app",
+				},
+			})),
+		);
 
 		res.status(202).json({ recorded: docs.length });
 	} catch (error) {
