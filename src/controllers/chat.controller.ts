@@ -115,9 +115,12 @@ const mediaSchema = z.object({
 	durationSeconds: z.number().positive().optional(),
 	width: z.number().int().positive().optional(),
 	height: z.number().int().positive().optional(),
+	// Shown for documents (kind "file"), e.g. "Blood report.pdf".
+	fileName: z.string().trim().max(255).optional(),
 });
 
-const sendSchema = z
+/** Exported for tests. */
+export const sendSchema = z
 	.object({
 		body: z.string().trim().max(CHAT_MESSAGE_MAX_LENGTH).default(""),
 		clientMessageId: z.string().trim().min(1).max(64).optional(),
@@ -129,6 +132,7 @@ const sendSchema = z
 				"audio",
 				"activity_card",
 				"exercise_share",
+				"file",
 			])
 			.optional(),
 		payload: z.record(z.string(), z.unknown()).optional(),
@@ -154,6 +158,8 @@ const sendSchema = z
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10MB
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50MB
+// Medical reports and similar documents (Phase 2 US-A-03: up to 5MB).
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB
 
 const ALLOWED_MIME_TYPES: Record<string, string[]> = {
 	image: [
@@ -180,14 +186,16 @@ const ALLOWED_MIME_TYPES: Record<string, string[]> = {
 		"video/webm",
 		"video/3gpp",
 	],
+	file: ["application/pdf"],
 };
 
-const presignMediaSchema = z
+/** Exported for tests. */
+export const presignMediaSchema = z
 	.object({
 		fileName: z.string().trim().min(1).max(255),
 		mimeType: z.string().trim().toLowerCase(),
 		byteSize: z.number().int().positive(),
-		kind: z.enum(["image", "video", "audio"]),
+		kind: z.enum(["image", "video", "audio", "file"]),
 	})
 	.refine(
 		(data) => {
@@ -204,6 +212,7 @@ const presignMediaSchema = z
 			if (data.kind === "image" && data.byteSize > MAX_IMAGE_BYTES) return false;
 			if (data.kind === "audio" && data.byteSize > MAX_AUDIO_BYTES) return false;
 			if (data.kind === "video" && data.byteSize > MAX_VIDEO_BYTES) return false;
+			if (data.kind === "file" && data.byteSize > MAX_FILE_BYTES) return false;
 			return true;
 		},
 		{
@@ -326,7 +335,13 @@ export const presignChatMedia: RequestHandler = handle(
 		const { fileName, mimeType, byteSize, kind } = parsed.data;
 		const ext =
 			path.extname(fileName) ||
-			(kind === "image" ? ".jpg" : kind === "audio" ? ".m4a" : ".mp4");
+			(kind === "image"
+				? ".jpg"
+				: kind === "audio"
+					? ".m4a"
+					: kind === "file"
+						? ".pdf"
+						: ".mp4");
 		const sanitizedExt = ext.toLowerCase().replace(/[^a-z0-9.]/g, "");
 		const s3Key = `chat-media/${conversationId}/${Date.now()}-${randomUUID()}${sanitizedExt}`;
 

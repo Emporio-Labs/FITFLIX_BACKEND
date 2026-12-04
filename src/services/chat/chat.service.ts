@@ -114,6 +114,7 @@ type MessageLean = {
 		durationSeconds?: number;
 		width?: number;
 		height?: number;
+		fileName?: string;
 	};
 	reactions?: MessageReactionLean[];
 };
@@ -127,6 +128,7 @@ export interface ChatMediaDto {
 	durationSeconds?: number;
 	width?: number;
 	height?: number;
+	fileName?: string;
 }
 
 export interface ChatPeerDto {
@@ -203,6 +205,7 @@ const toMessageDto = (m: MessageLean): ChatMessageDto => ({
 				durationSeconds: m.media.durationSeconds,
 				width: m.media.width,
 				height: m.media.height,
+				fileName: m.media.fileName,
 		  }
 		: undefined,
 	reactions: (m.reactions ?? []).map((r) => ({
@@ -487,6 +490,8 @@ const formatPreview = (body: string, kind?: string): string => {
 			return "Workout completed";
 		case "exercise_share":
 			return "Shared an exercise";
+		case "file":
+			return "Shared a file";
 		default:
 			return "Attachment";
 	}
@@ -610,7 +615,9 @@ export const sendMessage = async (
 							? "video"
 							: input.media.mimeType.startsWith("audio/")
 								? "audio"
-								: "text"
+								: input.media.mimeType === "application/pdf"
+									? "file"
+									: "text"
 					: "text"),
 			payload: input.payload,
 			media: input.media,
