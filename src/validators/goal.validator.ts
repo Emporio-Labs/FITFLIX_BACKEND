@@ -9,7 +9,10 @@ export const createGoalSchema = z.object({
 	currentValue: z.number(),
 	targetValue: z.number(),
 	unit: z.string().trim().min(1, "unit is required"),
-	targetDate: z.string().datetime().optional(),
+	// The member app sends Dart's DateTime.toIso8601String(), which has no "Z"
+	// or offset for local dates (e.g. "2027-01-29T08:08:00.000"). Plain
+	// .datetime() rejects that, which made every target-weight save fail.
+	targetDate: z.string().datetime({ offset: true, local: true }).optional(),
 });
 
 export const updateGoalSchema = createGoalSchema.partial().extend({
