@@ -133,6 +133,7 @@ export const sendSchema = z
 				"activity_card",
 				"exercise_share",
 				"file",
+				"meal_log",
 			])
 			.optional(),
 		payload: z.record(z.string(), z.unknown()).optional(),
@@ -143,7 +144,8 @@ export const sendSchema = z
 			if (
 				data.media ||
 				data.kind === "activity_card" ||
-				data.kind === "exercise_share"
+				data.kind === "exercise_share" ||
+				data.kind === "meal_log"
 			) {
 				return true;
 			}
