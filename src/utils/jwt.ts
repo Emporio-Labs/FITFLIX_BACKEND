@@ -111,10 +111,21 @@ export const signAuthToken = (
 		...(typeof user.tokenVersion === "number" && user.tokenVersion > 0
 			? { tv: user.tokenVersion }
 			: {}),
+		...branchClaim(user),
 	};
 
 	return jwt.sign(payload, config.secret, buildSignOptions(config));
 };
+
+/** `br`: the login's branch ids, when there are any (US-MB-06; a hint only). */
+const branchClaim = (user: AuthenticatedUser): { br?: string[] } =>
+	user.branchIds && user.branchIds.length > 0 ? { br: user.branchIds } : {};
+
+/** Valid ObjectId strings from a `br` claim; anything else is dropped. */
+const parseBranchClaim = (br: unknown): string[] =>
+	Array.isArray(br)
+		? br.filter((v): v is string => typeof v === "string" && /^[a-f0-9]{24}$/i.test(v))
+		: [];
 
 export const signRefreshToken = (
 	user: AuthenticatedUser,
@@ -137,6 +148,7 @@ export const signAdminToken = (
 		email: user.email,
 		role: user.role,
 		scope: "admin",
+		...branchClaim(user),
 	};
 	return jwt.sign(
 		payload,
@@ -234,10 +246,11 @@ export const verifyAuthToken = (
 		return null;
 	}
 
-	const { sub, email, role, tv } = payload as JwtPayload & {
+	const { sub, email, role, tv, br } = payload as JwtPayload & {
 		email?: unknown;
 		role?: unknown;
 		tv?: unknown;
+		br?: unknown;
 	};
 
 	if (typeof sub !== "string" || typeof email !== "string") {
@@ -253,6 +266,7 @@ export const verifyAuthToken = (
 		email,
 		role,
 		tokenVersion: typeof tv === "number" && Number.isFinite(tv) ? tv : 0,
+		branchIds: parseBranchClaim(br),
 	};
 };
 
