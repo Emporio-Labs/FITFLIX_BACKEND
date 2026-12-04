@@ -20,4 +20,9 @@ export type AuthenticatedUser = {
 	email: string;
 	role: AppUserRole;
 	tokenVersion?: number;
+	/**
+	 * Branch (location) ids from the token's `br` claim. A hint for clients
+	 * only: server-side branch scoping never trusts it (see utils/token-branches.ts).
+	 */
+	branchIds?: string[];
 };
