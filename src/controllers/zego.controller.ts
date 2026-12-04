@@ -195,7 +195,18 @@ export const generateSessionToken: RequestHandler = async (req, res, next) => {
 					creditCostSnapshot: 0,
 				});
 			} catch (err) {
-				console.error("[zego] Failed to auto-create open_to_all booking:", err);
+				// Two token requests at once (a quick re-tap of Join): the other one
+				// already created this member's booking. Use it.
+				if ((err as { code?: number }).code === 11000) {
+					const { default: Booking } = await import("../models/Bookings");
+					access.booking = await Booking.findOne({
+						user: user.id,
+						sessionId: String(access.session._id),
+						status: { $ne: "Cancelled" },
+					});
+				} else {
+					console.error("[zego] Failed to auto-create open_to_all booking:", err);
+				}
 			}
 		} else if (access.booking && !access.booking.joinedAt) {
 			access.booking.joinedAt = new Date();

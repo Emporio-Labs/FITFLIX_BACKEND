@@ -25,6 +25,7 @@ bun run scripts/migrate-onboarding.ts [--dry-run]  # Migrate onboarding status f
 bun run scripts/seed-exercises.ts    # Seed exercise library
 bun run check:missing-branch [-- --since YYYY-MM-DD]  # Read-only: records with no branch (FX-01/02); exits 1 if any
 bun run backfill:branches [-- --apply]  # FX-02: fill empty branches on old records. Dry run unless --apply; runbook docs/runbooks/fx-02-branch-backfill.md
+bun run check:booking-indexes [-- --apply]  # After a deploy: the double-booking unique indexes exist (autoIndex fails silently). Read-only unless --apply
 npx tsc --noEmit                     # TypeScript type check (no emit)
 ```
 

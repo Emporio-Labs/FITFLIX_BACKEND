@@ -8,7 +8,7 @@ import {
 	CreditServiceError,
 	consumeCredits,
 	mapCreditServiceError,
-	refundCreditsBySource,
+	refundCreditAllocations,
 } from "../utils/credit.service";
 import { evaluateBookingRules, parseInTimezone } from "./booking-rules-engine.service";
 import { allocateSeatAtomic, releaseSeatAtomic } from "./capacity-engine.service";
@@ -241,13 +241,15 @@ export async function registerGroupClassBooking(params: {
 	//    Runs *after* the seat is reserved but *before* the booking row is
 	//    written, so a member with an empty wallet loses only the transient
 	//    seat lock we roll back below — never a partially-written booking.
+	// What this request took, so a failed write below refunds exactly that.
+	let consumed: Array<{ membershipId: string; amount: number }> = [];
 	if (creditCost > 0) {
 		// consumeCredits pools across every active package oldest-expiry-first.
 		// The previous consumeCreditsAtomic deducted from a single membership,
 		// so a member holding two packages could be refused for insufficient
 		// credits while having plenty spread across both.
 		try {
-			await consumeCredits({
+			const result = await consumeCredits({
 				userId: params.userId,
 				amount: creditCost,
 				sourceType: CreditTransactionSource.Booking,
@@ -255,8 +257,27 @@ export async function registerGroupClassBooking(params: {
 				reason: `Group class booking ${resolvedClassId}`,
 				locationId: session.locationId ? String(session.locationId) : undefined,
 			});
+			consumed = result.allocations;
 		} catch (error) {
 			await releaseSeatAtomic(resolvedSessionId);
+
+			// Simultaneous taps of Book briefly hold each other's credits, so a
+			// duplicate can see an empty wallet. If the member already has this
+			// session, say that instead of "not enough credits".
+			if (
+				error instanceof CreditServiceError &&
+				(await Bookings.exists({
+					user: userObjId,
+					sessionId: resolvedSessionId,
+					status: { $nin: ["Cancelled", "CANCELLED"] },
+				}))
+			) {
+				return {
+					success: false,
+					statusCode: 409,
+					message: "Member is already registered for this class session",
+				};
+			}
 
 			if (error instanceof CreditServiceError) {
 				const mapped = mapCreditServiceError(error);
@@ -333,9 +354,13 @@ export async function registerGroupClassBooking(params: {
 		};
 	} catch (error: any) {
 		await releaseSeatAtomic(resolvedSessionId);
+		// Only what this request consumed. Refunding everything outstanding for
+		// the session would, when the member double-tapped (the unique index
+		// rejected this copy as 11000), also refund the copy that succeeded.
 		try {
-			await refundCreditsBySource({
+			await refundCreditAllocations({
 				userId: params.userId,
+				allocations: consumed,
 				sourceType: CreditTransactionSource.Booking,
 				sourceId: resolvedSessionId,
 				reason: `Rollback: booking write failed for session ${resolvedSessionId}`,
