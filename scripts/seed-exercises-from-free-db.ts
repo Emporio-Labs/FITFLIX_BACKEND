@@ -8,6 +8,7 @@ import {
 } from "../src/models/Enums";
 import Exercise from "../src/models/Exercise";
 import connectDB from "../src/utils/db";
+import { sectionsForExercise } from "../src/utils/exercise-sections";
 
 config();
 
@@ -109,7 +110,9 @@ function mapExercise(src: SourceExercise): Mapped | null {
 		difficulty: LEVEL_MAP[src.level] ?? ExerciseDifficulty.Beginner,
 		equipment,
 		instructions,
-		sectionTypes: [ExerciseSection.Workout],
+		// Stretches, cardio and band moves also go in the warm-up/stretching
+		// pickers — see src/utils/exercise-sections.ts.
+		sectionTypes: sectionsForExercise({ category: src.category, equipment }),
 		// The source tags treadmill, bike, rower… as category "cardio".
 		exerciseType:
 			src.category === "cardio" ? ExerciseType.Cardio : ExerciseType.Strength,
