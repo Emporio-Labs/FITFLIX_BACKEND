@@ -23,6 +23,7 @@
 		"seed:exercises:freedb": "bun run scripts/seed-exercises-from-free-db.ts",
 		"upload:exercise-images": "bun run scripts/upload-exercise-images.ts",
 		"backfill:exercise-image-keys": "bun run scripts/backfill-exercise-image-keys.ts",
+		"backfill:exercise-sections": "bun run scripts/backfill-exercise-sections.ts",
 		"backfill:post-media-dimensions": "bun run scripts/backfill-post-media-dimensions.ts",
 		"seed:locations": "bun run scripts/seed-locations.ts",
 		"import:meal-plan": "bun run scripts/import-meal-plan.ts",
