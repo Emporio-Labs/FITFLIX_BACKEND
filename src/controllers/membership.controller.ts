@@ -25,6 +25,7 @@ import {
 	MembershipOverlapError,
 	overlapErrorBody,
 } from "../utils/membership-term";
+import { closeConvertedUserLeadsAndAlerts } from "../utils/lead-member-sync";
 
 const getIdParam = (idParam: string | string[] | undefined): string | null => {
 	if (
@@ -169,6 +170,16 @@ export const createMembership: RequestHandler = async (req, res, next) => {
 		console.info(
 			`[membership] manual create ${membership._id} for user ${userId} by admin ${requester.id}: ${reason}`,
 		);
+		if (
+			status === MembershipStatus.Active ||
+			status === MembershipStatus.Upcoming
+		) {
+			await closeConvertedUserLeadsAndAlerts(
+				userId,
+				startDateValue,
+				"Membership assigned manually",
+			);
+		}
 		res.status(201).json({ message: "Membership created", membership });
 	} catch (error) {
 		if (error instanceof MembershipOverlapError) {

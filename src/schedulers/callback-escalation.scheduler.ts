@@ -8,10 +8,15 @@ import {
 import Lead from "../models/Lead";
 import Location from "../models/Location";
 import OperationalAlert from "../models/OperationalAlert";
+import { autoResolveOperationalAlerts } from "../controllers/operational-alert.controller";
 import { logLeadActivity } from "../services/lead-activity.service";
 import { emitOperationalAlert } from "../services/realtime.service";
 import { isSalesStaffOnDuty } from "../services/staff-presence.service";
 import { getEffectiveAlertRule } from "../utils/default-alert-rules";
+import {
+	getActiveMembershipForLead,
+	isExistingMemberNewEnquiry,
+} from "../utils/lead-member-sync";
 
 /** Statuses of a lead someone is working; its follow-up dates are watched. */
 const OPEN_WORKED_STATUSES = [
@@ -103,6 +108,37 @@ export const runLeadSlaAndEscalationSweep = async (
 
 			for (const lead of unclaimedLeads) {
 				const leadIdStr = lead._id.toString();
+
+				const activeMembership = await getActiveMembershipForLead(lead, now);
+				const isNewEnquiryByMember = activeMembership
+					? isExistingMemberNewEnquiry(lead, activeMembership)
+					: false;
+
+				if (activeMembership && !isNewEnquiryByMember) {
+					await autoResolveOperationalAlerts(
+						"lead",
+						leadIdStr,
+						"Lead already has an active membership",
+					);
+					await Lead.findByIdAndUpdate(lead._id, {
+						$set: {
+							status: LeadStatus.Converted,
+							convertedUser: activeMembership.user,
+							isEscalated: false,
+						},
+					});
+					void logLeadActivity({
+						leadId: lead._id,
+						locationId: lead.locationId,
+						type: "system",
+						outcome: "converted",
+						label: "Lead already has an active membership",
+						statusFrom: lead.status,
+						statusTo: LeadStatus.Converted,
+					});
+					continue;
+				}
+
 				if (activeAlertSet.has(leadIdStr)) continue;
 
 				const targetBranchId = lead.locationId || defaultBranchId;
@@ -117,12 +153,25 @@ export const runLeadSlaAndEscalationSweep = async (
 				const escalationLadder = salesOnDuty
 					? rule.escalationLadder || []
 					: [{ role: "admin", afterMinutes: 15 }];
-				const title = salesOnDuty
-					? `Unclaimed Lead: ${lead.leadName}`
-					: `[Direct to Manager] Unclaimed Lead: ${lead.leadName}`;
-				const message = salesOnDuty
-					? `New lead has remained unclaimed for over ${timeLimitMinutes} minutes (${lead.phone || lead.email || "Contact pending"}). First responder: ${rule.firstResponderRole || "frontdesk"}.`
-					: `Lead unclaimed for >${timeLimitMinutes} minutes with no sales staff on duty at branch. Escalated directly to Branch Manager. Lead contact: ${lead.phone || lead.email || "not given"}.`;
+				const requested = lead.interestedIn || (isNewEnquiryByMember ? "Package / upgrade inquiry" : "Membership inquiry");
+				const contact = lead.phone || lead.email || "not given";
+				const title = isNewEnquiryByMember
+					? salesOnDuty
+						? `Existing Member Enquiry: ${lead.leadName}`
+						: `[Direct to Manager] Existing Member Enquiry: ${lead.leadName}`
+					: salesOnDuty
+						? `Unclaimed Lead: ${lead.leadName}`
+						: `[Direct to Manager] Unclaimed Lead: ${lead.leadName}`;
+				const message = isNewEnquiryByMember && activeMembership
+					? salesOnDuty
+						? `Existing member (active plan: ${activeMembership.planName}) submitted a new enquiry for "${requested}" and has remained unclaimed for over ${timeLimitMinutes} minutes (${contact}). First responder: ${rule.firstResponderRole || "frontdesk"}.`
+						: `Existing member (active plan: ${activeMembership.planName}) submitted a new enquiry for "${requested}", unclaimed for >${timeLimitMinutes} minutes with no sales staff on duty at branch. Escalated directly to Branch Manager. Lead contact: ${contact}.`
+					: salesOnDuty
+						? `New lead has remained unclaimed for over ${timeLimitMinutes} minutes (${lead.phone || lead.email || "Contact pending"}). First responder: ${rule.firstResponderRole || "frontdesk"}.`
+						: `Lead unclaimed for >${timeLimitMinutes} minutes with no sales staff on duty at branch. Escalated directly to Branch Manager. Lead contact: ${contact}.`;
+				const summary = isNewEnquiryByMember && activeMembership
+					? `${lead.leadName} - ${requested} (Active plan: ${activeMembership.planName})`
+					: `${lead.leadName} - ${requested}`;
 
 				const alert = await OperationalAlert.create({
 					type: AlertType.LeadUnclaimed,
@@ -137,7 +186,7 @@ export const runLeadSlaAndEscalationSweep = async (
 					relatedEntity: {
 						entityType: "lead",
 						entityId: leadIdStr,
-						summary: `${lead.leadName} - ${lead.interestedIn || "Membership inquiry"}`,
+						summary,
 					},
 					autoResolveKey: `lead:${leadIdStr}`,
 				});
@@ -233,6 +282,37 @@ export const runLeadSlaAndEscalationSweep = async (
 
 			for (const lead of overdueCallbacks) {
 				const leadIdStr = lead._id.toString();
+
+				const activeMembership = await getActiveMembershipForLead(lead, now);
+				const isNewEnquiryByMember = activeMembership
+					? isExistingMemberNewEnquiry(lead, activeMembership)
+					: false;
+
+				if (activeMembership && !isNewEnquiryByMember) {
+					await autoResolveOperationalAlerts(
+						"lead",
+						leadIdStr,
+						"Lead already has an active membership",
+					);
+					await Lead.findByIdAndUpdate(lead._id, {
+						$set: {
+							status: LeadStatus.Converted,
+							convertedUser: activeMembership.user,
+							isEscalated: false,
+						},
+					});
+					void logLeadActivity({
+						leadId: lead._id,
+						locationId: lead.locationId,
+						type: "system",
+						outcome: "converted",
+						label: "Lead already has an active membership",
+						statusFrom: lead.status,
+						statusTo: LeadStatus.Converted,
+					});
+					continue;
+				}
+
 				if (activeCallbackAlertSet.has(leadIdStr)) continue;
 
 				const targetBranchId = lead.locationId || defaultBranchId;
@@ -250,12 +330,24 @@ export const runLeadSlaAndEscalationSweep = async (
 				const isFollowUp = lead.status !== LeadStatus.New;
 				const what = isFollowUp ? "Follow-up" : "Callback";
 				const contact = `Lead contact: ${lead.phone || lead.email || "not given"}.`;
-				const title = salesOnDuty
-					? `Overdue ${what}: ${lead.leadName}`
-					: `[Direct to Manager] Overdue ${what}: ${lead.leadName}`;
-				const message = salesOnDuty
-					? `${isFollowUp ? "Scheduled follow-up" : "Requested callback"} due time has passed and has not been made. ${contact} First responder: ${rule.firstResponderRole || "frontdesk"}.`
-					: `${isFollowUp ? "Scheduled follow-up" : "Requested callback"} is overdue with no sales staff on duty at branch. Escalated directly to Branch Manager. ${contact}`;
+				const requested = lead.interestedIn || "Package / upgrade inquiry";
+				const title = isNewEnquiryByMember
+					? salesOnDuty
+						? `Existing Member Enquiry: ${lead.leadName}`
+						: `[Direct to Manager] Existing Member Enquiry: ${lead.leadName}`
+					: salesOnDuty
+						? `Overdue ${what}: ${lead.leadName}`
+						: `[Direct to Manager] Overdue ${what}: ${lead.leadName}`;
+				const message = isNewEnquiryByMember && activeMembership
+					? salesOnDuty
+						? `Existing member (active plan: ${activeMembership.planName}) has an overdue ${what.toLowerCase()} for "${requested}". ${contact} First responder: ${rule.firstResponderRole || "frontdesk"}.`
+						: `Existing member (active plan: ${activeMembership.planName}) has an overdue ${what.toLowerCase()} for "${requested}" with no sales staff on duty at branch. Escalated directly to Branch Manager. ${contact}`
+					: salesOnDuty
+						? `${isFollowUp ? "Scheduled follow-up" : "Requested callback"} due time has passed and has not been made. ${contact} First responder: ${rule.firstResponderRole || "frontdesk"}.`
+						: `${isFollowUp ? "Scheduled follow-up" : "Requested callback"} is overdue with no sales staff on duty at branch. Escalated directly to Branch Manager. ${contact}`;
+				const summary = isNewEnquiryByMember && activeMembership
+					? `${lead.leadName} - ${requested} (Active plan: ${activeMembership.planName})`
+					: `${lead.leadName} - ${what} pending`;
 
 				const alert = await OperationalAlert.create({
 					type: AlertType.LeadUnclaimed,
@@ -270,7 +362,7 @@ export const runLeadSlaAndEscalationSweep = async (
 					relatedEntity: {
 						entityType: "lead",
 						entityId: leadIdStr,
-						summary: `${lead.leadName} - ${what} pending`,
+						summary,
 					},
 					autoResolveKey: `lead:${leadIdStr}`,
 				});
