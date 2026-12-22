@@ -7,7 +7,9 @@ import {
 import Invoice from "../models/Invoice";
 import BillingSettings from "../models/BillingSettings";
 import Lead from "../models/Lead";
+import { autoResolveOperationalAlerts } from "../controllers/operational-alert.controller";
 import { logLeadActivity } from "../services/lead-activity.service";
+import { closeConvertedUserLeadsAndAlerts } from "./lead-member-sync";
 import Location from "../models/Location";
 import Membership from "../models/Membership";
 import MembershipPlan from "../models/MembershipPlan";
@@ -507,7 +509,17 @@ export const transitionInvoiceStatus = async (
 				label: "Paid — joined as a member",
 				statusTo: LeadStatus.Converted,
 			});
+			await autoResolveOperationalAlerts(
+				"lead",
+				String(updatedLead._id),
+				"Lead converted via paid invoice",
+			);
 		}
+		await closeConvertedUserLeadsAndAlerts(
+			membershipUserId,
+			term.startDate,
+			"Paid — joined as a member",
+		);
 		return { invoice, lead: updatedLead, membership };
 	} catch (error) {
 		if (session.inTransaction()) {
